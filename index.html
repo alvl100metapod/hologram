@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js 'sha256-WqGVEiPVzClMKBQdCV0keaKYBO1iPwreAp//ICQ+oHI='; style-src 'unsafe-inline'; connect-src wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js 'sha256-DJE/53qUMbwovFERQQwKz0zDcK8iYL4JxjPPpHbnPtQ='; style-src 'unsafe-inline'; connect-src wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084; img-src blob:; form-action 'none'; base-uri 'none'">
 <title>Hologram</title>
 <style>
   :root { color-scheme: dark; }
   body { font-family: -apple-system, system-ui, sans-serif; background: #111; color: #eee; max-width: 420px; margin: auto; padding: 16px; }
   h2 { margin: 8px 0 4px; }
-  input, button { width: 100%; font-size: 18px; padding: 12px; margin: 6px 0; border-radius: 10px; border: 0; box-sizing: border-box; }
-  input { background: #222; color: #eee; }
+  input, button, select { width: 100%; font-size: 18px; padding: 12px; margin: 6px 0; border-radius: 10px; border: 0; box-sizing: border-box; }
+  input, select { background: #222; color: #eee; }
   button { background: #e0457b; color: #fff; }
   .quick { background: #333; }
   .small { background: none; color: #888; font-size: 14px; }
@@ -27,6 +27,21 @@
   .days { display: grid; grid-template-columns: 48px 1fr; gap: 0 10px; align-items: center; }
   .days span { color: #aaa; font-size: 15px; }
   #msgs { min-height: 260px; }
+  .row { display: flex; gap: 8px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .chip { width: auto; font-size: 15px; padding: 8px 12px; margin: 0; background: #2a2a2a; border-radius: 18px; text-align: left; }
+  .sched { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #222; border-radius: 10px; padding: 8px 12px; margin: 6px 0; font-size: 15px; }
+  .sched small { color: #aaa; display: block; }
+  .sched button { width: auto; padding: 6px 12px; margin: 0; font-size: 14px; background: #333; }
+  #preview { width: 100%; max-width: 264px; height: auto; aspect-ratio: 88 / 64; box-sizing: border-box; display: block; margin: 8px auto; image-rendering: pixelated; background: #000; border: 1px solid #333; border-radius: 6px; touch-action: none; }
+  .stickers { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 4px; }
+  .stickers button { font-size: 26px; padding: 6px 0; margin: 0; min-width: 0; background: #222; }
+  .thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+  .thumbs div { text-align: center; }
+  .thumbs canvas { width: 100%; image-rendering: pixelated; background: #000; border-radius: 4px; }
+  .thumbs button { padding: 4px; margin: 2px 0 0; font-size: 13px; background: #333; }
+  input[type=file] { font-size: 15px; }
 </style>
 </head>
 <body>
@@ -45,10 +60,65 @@
 <section id="main" hidden>
   <form id="msgForm">
     <input id="msg" maxlength="80" placeholder="Type a message" autocomplete="off">
-    <button>Send</button>
+    <div class="row">
+      <button>Send</button>
+      <button type="button" class="quick" id="surprise">Surprise me</button>
+    </div>
   </form>
-  <button class="quick" data-msg="I love you">I love you</button>
-  <button class="quick" data-msg="Good morning beautiful">Good morning</button>
+
+  <details>
+    <summary>Message library</summary>
+    <select id="category"></select>
+    <div class="field">Tap one to put it in the message box, then hit Send.</div>
+    <div class="chips" id="chips"></div>
+  </details>
+
+  <details open>
+    <summary>Pictures</summary>
+    <div class="field">Pick a sticker or photo, or draw on the preview with your finger.</div>
+    <canvas id="preview" width="88" height="64"></canvas>
+    <input id="caption" maxlength="14" placeholder="Caption (optional)" autocomplete="off">
+    <div class="row">
+      <button type="button" id="picSend">Send now</button>
+      <button type="button" class="quick" id="picAdd">Add to rotation</button>
+    </div>
+    <div class="row">
+      <button type="button" class="quick" id="picClear">Clear</button>
+      <button type="button" class="quick" id="picInvert">Invert</button>
+    </div>
+    <div class="field">Stickers</div>
+    <select id="stickerCat"></select>
+    <div class="stickers" id="stickers"></div>
+    <div class="field">Your own photo</div>
+    <input id="photo" type="file" accept="image/*">
+    <div class="field">In the rotation (<span id="galCount">0</span>/24)</div>
+    <div class="thumbs" id="thumbs"></div>
+  </details>
+
+  <details>
+    <summary>Play an animation</summary>
+    <div class="grid">
+      <button class="quick" data-anim="cat">Dancing cat</button>
+      <button class="quick" data-anim="frog">Swamp frog</button>
+      <button class="quick" data-anim="savanna">Savanna</button>
+      <button class="quick" data-anim="heart">Beating heart</button>
+      <button class="quick" data-anim="orbit">You + Me</button>
+      <button class="quick" data-anim="letter">Love letter</button>
+      <button class="quick" data-anim="birds">Lovebirds</button>
+      <button class="quick" data-anim="stars">Starry night</button>
+    </div>
+  </details>
+
+  <details>
+    <summary>Scheduled messages</summary>
+    <div class="field">When</div>
+    <input id="schedAt" type="datetime-local">
+    <div class="field">Message</div>
+    <input id="schedMsg" maxlength="80" placeholder="Happy first day at the new job!" autocomplete="off">
+    <button type="button" id="schedAdd">Schedule it</button>
+    <div id="schedList"></div>
+  </details>
+
   <details>
     <summary>Settings</summary>
     <form id="settingsForm">
@@ -88,8 +158,142 @@
 const HOST = "wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084/mqtt";
 const TOPIC = "holo/msg";
 const TOPIC_CFG = "holo/config";
+const TOPIC_PLAY = "holo/play";
+const TOPIC_IMG = "holo/img";
+const TOPIC_GALLERY = "holo/gallery";
+const IMG_W = 88, IMG_H = 64, MAX_GALLERY = 24;
+let gallery = [];            // Pictures in the rotation, as base64 strings
+let galleryLoaded = false;
+const MAX_SCHEDULED = 30;
 let client = null;
+let scheduled = [];          // [{ at: unix seconds, msg }]
+let configLoaded = false;    // Don't save until the current settings have loaded, or they'd be wiped
 const $ = id => document.getElementById(id);
+
+const LIBRARY = {
+  "Sweet": [
+    "I love you more than coffee",
+    "You're my favorite notification",
+    "Just thinking about you",
+    "Home is wherever you are",
+    "You're my best decision",
+    "My heart is all yours",
+    "You + me, always",
+    "Every love song is about you now",
+    "You're my person",
+    "Lucky me, I get to marry you",
+    "You're the best part of my day",
+    "Missing you right now",
+    "I'm so proud to be yours",
+    "You make my heart do backflips",
+    "Still crazy about you",
+    "You had me at hello",
+    "Forever isn't long enough",
+    "Can't wait to see your face",
+    "You make ordinary days feel special",
+    "I'd pick you in every lifetime"
+  ],
+  "Funny": [
+    "I love you even when you steal the blanket",
+    "You're the cheese to my macaroni",
+    "Warning: excessive cuteness detected",
+    "You're kinda cute. I'll keep you.",
+    "Reminder: you're stuck with me",
+    "I'd share my fries with you. That's love.",
+    "Error 404: reasons not to love you not found",
+    "You're my favorite weirdo",
+    "Plot twist: I love you",
+    "Daily reminder that you're hot",
+    "I love you more than pizza. Almost.",
+    "Ope, just fell for you again",
+    "You're the avocado to my toast",
+    "Beep boop. Love transmitted.",
+    "Did you eat? Go eat. Love, the box",
+    "Our love is 100% bug-free",
+    "You make my circuits melt",
+    "I like you a latte",
+    "You're one in a melon",
+    "We're a pear made in heaven"
+  ],
+  "Flirty": [
+    "Hey good lookin'",
+    "Is it hot in here or is it just you?",
+    "Can't stop thinking about your smile",
+    "You look good today. Trust me.",
+    "Date night soon?",
+    "Save me a kiss for later",
+    "You're dangerously cute",
+    "Somebody's looking extra fine today",
+    "Kisses waiting for you at home",
+    "I've got a crush on you. Still.",
+    "You're my favorite view",
+    "Cuddle appointment tonight?",
+    "Wink wink",
+    "Come here often?"
+  ],
+  "Encouragement": [
+    "You've got this!",
+    "Proud of you, always",
+    "One step at a time. You're doing great.",
+    "You are capable of amazing things",
+    "Deep breath. You're unstoppable.",
+    "Go crush it today",
+    "Believe in yourself like I believe in you",
+    "Today is yours",
+    "Don't forget to take a break",
+    "You're stronger than you know",
+    "Big day? Bigger you.",
+    "Rooting for you, always",
+    "You're doing better than you think",
+    "Remember to drink some water",
+    "Be kind to yourself today",
+    "The world is lucky to have you"
+  ],
+  "Good night": [
+    "Good night, beautiful",
+    "Sweet dreams",
+    "Sleep tight, I love you",
+    "Dream of me",
+    "Rest up, you earned it",
+    "Night night, my love",
+    "See you in my dreams",
+    "Tomorrow's another adventure",
+    "Goodnight, future wife",
+    "Snuggle up, sleepyhead"
+  ],
+  "Frogs & big cats": [
+    "I'm toad-ally in love with you",
+    "You're ribbit-ing",
+    "Hoppy to be yours",
+    "You're un-frog-ettable",
+    "Lily pad, party of two",
+    "You're the queen of the swamp",
+    "Frog-get the rest, you're the best",
+    "I'm feline fine with you",
+    "You're purr-fect",
+    "Roar if you love me",
+    "Lion around thinking of you",
+    "Cheetah? Never. Only you.",
+    "You're grrr-eat",
+    "Hakuna matata, my love",
+    "You're my mane squeeze",
+    "Have a roar-some day",
+    "Pounce on today!"
+  ],
+  "Wedding": [
+    "Can't wait to marry you",
+    "Is it wedding day yet?",
+    "I can't wait to say I do",
+    "One day closer to forever",
+    "Save the date: forever",
+    "Future husband says hi",
+    "Wedding bells are getting louder",
+    "Best yes I ever got",
+    "Ready to do life with you",
+    "Practicing my vows",
+    "The countdown is on!"
+  ]
+};
 
 function show(view) {
   $("login").hidden = view !== "login";
@@ -107,6 +311,7 @@ function forgetLogin() { try { localStorage.removeItem("holoLogin"); } catch (e)
 
 function connect(user, pass) {
   if (client) client.end(true);
+  configLoaded = false;
   setStatus("Connecting...", false);
   client = mqtt.connect(HOST, {
     username: user,
@@ -119,9 +324,14 @@ function connect(user, pass) {
   client.on("connect", () => {
     setStatus("Connected", true);
     show("main");
-    client.subscribe(TOPIC_CFG, { qos: 1 });   // Loads the saved settings into the form
+    // Loads the saved settings. If none exist yet, allow saving after a moment anyway.
+    client.subscribe(TOPIC_CFG, { qos: 1 }, () => setTimeout(() => { configLoaded = true; }, 1500));
+    client.subscribe(TOPIC_GALLERY, { qos: 1 }, () => setTimeout(() => { galleryLoaded = true; }, 1500));
   });
-  client.on("message", (topic, payload) => { if (topic === TOPIC_CFG) fillSettings(payload.toString()); });
+  client.on("message", (topic, payload) => {
+    if (topic === TOPIC_CFG) { fillSettings(payload.toString()); configLoaded = true; }
+    if (topic === TOPIC_GALLERY) { fillGallery(payload.toString()); galleryLoaded = true; }
+  });
   client.on("reconnect", () => setStatus("Reconnecting...", false));
   client.on("offline", () => setStatus("Offline", false));
   client.on("error", err => {
@@ -136,6 +346,8 @@ function connect(user, pass) {
 
 function clean(text) { return text.replace(/[^\x20-\x7E]/g, "").trim().slice(0, 80); }
 
+// ---------- Settings ----------
+
 function fillSettings(json) {
   let c;
   try { c = JSON.parse(json); } catch (e) { return; }
@@ -148,12 +360,13 @@ function fillSettings(json) {
   $("birthday").value = c.birthday || "";
   $("valentines").checked = c.valentines !== false;
   $("msgs").value = Array.isArray(c.msgs) ? c.msgs.join("\n") : "";
+  scheduled = Array.isArray(c.scheduled) ? c.scheduled.filter(s => s && typeof s.at === "number" && typeof s.msg === "string") : [];
+  renderSchedule();
 }
 
-$("settingsForm").addEventListener("submit", e => {
-  e.preventDefault();
-  if (!client || !client.connected) return;
-  const cfg = {
+function buildConfig() {
+  const now = Date.now() / 1000;
+  return {
     mornings: [0, 1, 2, 3, 4, 5, 6].map(i => $("m" + i).value),   // Sun..Sat
     rotateSec: Math.min(3600, Math.max(5, parseInt($("rotateSec").value, 10) || 30)),
     bedtime: $("bedtime").value,
@@ -162,11 +375,22 @@ $("settingsForm").addEventListener("submit", e => {
     anniversary: $("anniversary").value,
     birthday: $("birthday").value,
     valentines: $("valentines").checked,
-    msgs: $("msgs").value.split("\n").map(clean).filter(Boolean).slice(0, 60)
+    msgs: $("msgs").value.split("\n").map(clean).filter(Boolean).slice(0, 60),
+    scheduled: scheduled.filter(s => s.at > now - 3600).slice(0, MAX_SCHEDULED)   // Drop old ones
   };
+}
+
+function saveConfig(doneText) {
+  if (!client || !client.connected) { setStatus("Not connected", false); return; }
+  if (!configLoaded) { setStatus("Still loading settings, try again", false); return; }
   // retain = the cloud keeps the latest settings, so the device gets them on every reconnect
-  client.publish(TOPIC_CFG, JSON.stringify(cfg), { qos: 1, retain: true },
-    err => setStatus(err ? "Save failed" : "Settings saved", !err));
+  client.publish(TOPIC_CFG, JSON.stringify(buildConfig()), { qos: 1, retain: true },
+    err => setStatus(err ? "Save failed" : doneText, !err));
+}
+
+$("settingsForm").addEventListener("submit", e => {
+  e.preventDefault();
+  saveConfig("Settings saved");
 });
 
 const STARTER = [
@@ -208,11 +432,309 @@ $("starter").addEventListener("click", () => {
   $("msgs").value = merged.join("\n");
 });
 
+// ---------- Scheduled messages ----------
+
+function renderSchedule() {
+  const list = $("schedList");
+  list.replaceChildren();
+  const now = Date.now() / 1000;
+  scheduled.filter(s => s.at > now - 3600).sort((a, b) => a.at - b.at).forEach(s => {
+    const row = document.createElement("div");
+    row.className = "sched";
+    const text = document.createElement("div");
+    const when = document.createElement("small");
+    when.textContent = new Date(s.at * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    text.append(when, document.createTextNode(s.msg));
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "Delete";
+    del.addEventListener("click", () => {
+      scheduled = scheduled.filter(x => x !== s);
+      renderSchedule();
+      saveConfig("Removed");
+    });
+    row.append(text, del);
+    list.append(row);
+  });
+}
+
+$("schedAdd").addEventListener("click", () => {
+  const at = Math.floor(new Date($("schedAt").value).getTime() / 1000);
+  const msg = clean($("schedMsg").value);
+  if (!at || !msg) { setStatus("Pick a time and type a message", false); return; }
+  if (at < Date.now() / 1000) { setStatus("That time already passed", false); return; }
+  if (scheduled.length >= MAX_SCHEDULED) { setStatus("Schedule is full (30 max)", false); return; }
+  scheduled.push({ at, msg });
+  $("schedMsg").value = "";
+  renderSchedule();
+  saveConfig("Scheduled");
+});
+
+// ---------- Pictures ----------
+
+const STICKERS = {
+  "Love": ["❤️","💕","💖","💘","💝","💞","💌","💋","🌹","💐","💍","💒","🥂","🍾","😘","🥰","😍","🫶","🤍","💑","👩‍❤️‍👨","🧸","🎀","✨"],
+  "Animals": ["🐸","🦁","🐆","🐯","🐅","🐱","🐈","🐶","🐼","🐨","🐧","🦊","🐰","🦉","🦋","🐢","🐬","🦒","🦓","🐘","🦛","🦜","🐝","🦄"],
+  "Food & drink": ["☕","🍕","🍩","🧁","🍰","🎂","🍪","🍫","🍓","🍑","🍉","🍔","🌮","🍣","🍿","🧋","🍦","🥐","🍜","🍷"],
+  "Nature": ["☀️","🌙","⭐","🌈","🌻","🌸","🌷","🍀","🌊","❄️","🔥","⚡","🌵","🍁","🌴","⛰️","🌺","🌼"],
+  "Fun": ["🎉","🎈","🎁","🏆","👑","💎","🎵","🎮","📸","✈️","🏖️","🚀","😂","😎","🤗","🙈","👻","🤪","💤","🥳","👋","👏","💪","🫡"]
+};
+
+const pv = $("preview");
+const pctx = pv.getContext("2d", { willReadFrequently: true });
+let source = null;   // What's in the preview: { type: "emoji", value } or { type: "photo", img }
+
+function blank() {
+  pctx.fillStyle = "#000";
+  pctx.fillRect(0, 0, IMG_W, IMG_H);
+}
+
+// Stickers look best as solid shapes. Using the brightest color channel (not gray level)
+// keeps bright colors like red hearts solid while dark details (eyes, mouths) stay black.
+function threshold() {
+  const d = pctx.getImageData(0, 0, IMG_W, IMG_H);
+  for (let i = 0; i < d.data.length; i += 4) {
+    const v = Math.max(d.data[i], d.data[i + 1], d.data[i + 2]);
+    d.data[i] = d.data[i + 1] = d.data[i + 2] = v > 140 ? 255 : 0;
+    d.data[i + 3] = 255;
+  }
+  pctx.putImageData(d, 0, 0);
+}
+
+// Floyd-Steinberg dithering: turns shades of gray into patterns of black and white dots
+function dither() {
+  const d = pctx.getImageData(0, 0, IMG_W, IMG_H);
+  const g = new Float32Array(IMG_W * IMG_H);
+  for (let i = 0; i < g.length; i++) g[i] = 0.299 * d.data[i * 4] + 0.587 * d.data[i * 4 + 1] + 0.114 * d.data[i * 4 + 2];
+  for (let y = 0; y < IMG_H; y++) for (let x = 0; x < IMG_W; x++) {
+    const i = y * IMG_W + x, old = g[i], v = old > 127 ? 255 : 0, err = old - v;
+    g[i] = v;
+    if (x + 1 < IMG_W) g[i + 1] += err * 7 / 16;
+    if (y + 1 < IMG_H) {
+      if (x > 0) g[i + IMG_W - 1] += err * 3 / 16;
+      g[i + IMG_W] += err * 5 / 16;
+      if (x + 1 < IMG_W) g[i + IMG_W + 1] += err / 16;
+    }
+  }
+  for (let i = 0; i < g.length; i++) { d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = g[i]; d.data[i * 4 + 3] = 255; }
+  pctx.putImageData(d, 0, 0);
+}
+
+// Caption goes on a black strip at the bottom so it stays readable
+function drawCaption() {
+  const text = clean($("caption").value);
+  if (!text) return;
+  pctx.fillStyle = "#000";
+  pctx.fillRect(0, IMG_H - 12, IMG_W, 12);
+  pctx.fillStyle = "#fff";
+  pctx.font = "bold 10px sans-serif";
+  pctx.textAlign = "center";
+  pctx.textBaseline = "middle";
+  pctx.fillText(text, IMG_W / 2, IMG_H - 6, IMG_W - 2);
+}
+
+function render() {
+  blank();
+  const hasCaption = clean($("caption").value).length > 0;
+  if (source && source.type === "emoji") {
+    const size = hasCaption ? 46 : 56;
+    pctx.font = size + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    pctx.textAlign = "center";
+    pctx.textBaseline = "middle";
+    pctx.fillText(source.value, IMG_W / 2, hasCaption ? 27 : 34);
+    threshold();
+  } else if (source && source.type === "photo") {
+    const img = source.img;
+    const scale = Math.max(IMG_W / img.width, IMG_H / img.height);   // Fill the frame, crop the edges
+    const w = img.width * scale, h = img.height * scale;
+    pctx.filter = "contrast(1.3)";
+    pctx.drawImage(img, (IMG_W - w) / 2, (IMG_H - h) / 2, w, h);
+    pctx.filter = "none";
+    dither();
+  }
+  drawCaption();
+}
+
+function invert() {
+  const d = pctx.getImageData(0, 0, IMG_W, IMG_H);
+  for (let i = 0; i < d.data.length; i += 4) d.data[i] = d.data[i + 1] = d.data[i + 2] = 255 - d.data[i];
+  pctx.putImageData(d, 0, 0);
+}
+
+// Packs the preview into the display's format: 1 bit per pixel, 11 bytes per row
+function packPreview() {
+  const d = pctx.getImageData(0, 0, IMG_W, IMG_H).data;
+  const rowBytes = Math.ceil(IMG_W / 8);
+  const out = new Uint8Array(rowBytes * IMG_H);
+  for (let y = 0; y < IMG_H; y++) for (let x = 0; x < IMG_W; x++) {
+    if (d[(y * IMG_W + x) * 4] > 127) out[y * rowBytes + (x >> 3)] |= 0x80 >> (x & 7);
+  }
+  let s = "";
+  out.forEach(b => { s += String.fromCharCode(b); });
+  return btoa(s);
+}
+
+function unpackTo(canvas, b64) {
+  const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const ctx = canvas.getContext("2d");
+  const img = ctx.createImageData(IMG_W, IMG_H);
+  const rowBytes = Math.ceil(IMG_W / 8);
+  for (let y = 0; y < IMG_H; y++) for (let x = 0; x < IMG_W; x++) {
+    const on = bytes[y * rowBytes + (x >> 3)] & (0x80 >> (x & 7));
+    const i = (y * IMG_W + x) * 4;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = on ? 255 : 0;
+    img.data[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+function fillGallery(json) {
+  try {
+    const g = JSON.parse(json);
+    gallery = Array.isArray(g.imgs) ? g.imgs.filter(s => typeof s === "string").slice(0, MAX_GALLERY) : [];
+  } catch (e) { gallery = []; }
+  renderGallery();
+}
+
+function renderGallery() {
+  $("galCount").textContent = gallery.length;
+  const box = $("thumbs");
+  box.replaceChildren();
+  gallery.forEach((b64, i) => {
+    const cell = document.createElement("div");
+    const c = document.createElement("canvas");
+    c.width = IMG_W; c.height = IMG_H;
+    unpackTo(c, b64);
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "Remove";
+    del.addEventListener("click", () => {
+      gallery.splice(i, 1);
+      renderGallery();
+      saveGallery("Removed from rotation");
+    });
+    cell.append(c, del);
+    box.append(cell);
+  });
+}
+
+function saveGallery(doneText) {
+  if (!client || !client.connected) { setStatus("Not connected", false); return; }
+  if (!galleryLoaded) { setStatus("Still loading pictures, try again", false); return; }
+  client.publish(TOPIC_GALLERY, JSON.stringify({ imgs: gallery }), { qos: 1, retain: true },
+    err => setStatus(err ? "Save failed" : doneText, !err));
+}
+
+Object.keys(STICKERS).forEach(name => {
+  const opt = document.createElement("option");
+  opt.value = name;
+  opt.textContent = name + " (" + STICKERS[name].length + ")";
+  $("stickerCat").append(opt);
+});
+
+function renderStickers() {
+  const box = $("stickers");
+  box.replaceChildren();
+  STICKERS[$("stickerCat").value].forEach(e => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = e;
+    b.addEventListener("click", () => { source = { type: "emoji", value: e }; render(); });
+    box.append(b);
+  });
+}
+$("stickerCat").addEventListener("change", renderStickers);
+renderStickers();
+
+$("photo").addEventListener("change", () => {
+  const file = $("photo").files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => { source = { type: "photo", img }; render(); URL.revokeObjectURL(url); };
+  img.src = url;
+});
+
+$("caption").addEventListener("input", render);
+$("picClear").addEventListener("click", () => { source = null; $("caption").value = ""; $("photo").value = ""; blank(); });
+$("picInvert").addEventListener("click", invert);
+
+// Finger drawing directly on the preview
+let drawing = false, last = null;
+function pvPoint(e) {
+  const r = pv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * IMG_W / r.width, y: (e.clientY - r.top) * IMG_H / r.height };
+}
+pv.addEventListener("pointerdown", e => { drawing = true; last = pvPoint(e); pv.setPointerCapture(e.pointerId); });
+pv.addEventListener("pointermove", e => {
+  if (!drawing) return;
+  const p = pvPoint(e);
+  pctx.strokeStyle = "#fff";
+  pctx.lineWidth = 2;
+  pctx.lineCap = "round";
+  pctx.beginPath();
+  pctx.moveTo(last.x, last.y);
+  pctx.lineTo(p.x, p.y);
+  pctx.stroke();
+  last = p;
+});
+pv.addEventListener("pointerup", () => { drawing = false; });
+pv.addEventListener("pointercancel", () => { drawing = false; });
+
+$("picSend").addEventListener("click", () => {
+  if (!client || !client.connected) { setStatus("Not connected", false); return; }
+  client.publish(TOPIC_IMG, packPreview(), { qos: 1 }, err => setStatus(err ? "Send failed" : "Picture sent", !err));
+});
+
+$("picAdd").addEventListener("click", () => {
+  if (gallery.length >= MAX_GALLERY) { setStatus("Rotation is full (24). Remove one first.", false); return; }
+  gallery.push(packPreview());
+  renderGallery();
+  saveGallery("Added to rotation");
+});
+
+blank();
+
+// ---------- Library and sending ----------
+
+Object.keys(LIBRARY).forEach(name => {
+  const opt = document.createElement("option");
+  opt.value = name;
+  opt.textContent = name + " (" + LIBRARY[name].length + ")";
+  $("category").append(opt);
+});
+
+function renderChips() {
+  const box = $("chips");
+  box.replaceChildren();
+  LIBRARY[$("category").value].forEach(text => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.textContent = text;
+    b.addEventListener("click", () => { $("msg").value = text; $("msg").focus(); });
+    box.append(b);
+  });
+}
+$("category").addEventListener("change", renderChips);
+renderChips();
+
+$("surprise").addEventListener("click", () => {
+  const all = Object.values(LIBRARY).flat();
+  $("msg").value = all[crypto.getRandomValues(new Uint32Array(1))[0] % all.length];
+});
+
 function send(text) {
   text = clean(text);
   if (!text || !client || !client.connected) return;
   client.publish(TOPIC, text, { qos: 1 }, err => setStatus(err ? "Send failed" : "Sent", !err));
 }
+
+document.querySelectorAll("[data-anim]").forEach(b => b.addEventListener("click", () => {
+  if (!client || !client.connected) return;
+  client.publish(TOPIC_PLAY, b.dataset.anim, { qos: 1 },
+    err => setStatus(err ? "Send failed" : "Playing " + b.textContent, !err));
+}));
 
 $("loginForm").addEventListener("submit", e => {
   e.preventDefault();
@@ -227,8 +749,6 @@ $("msgForm").addEventListener("submit", e => {
   send($("msg").value);
   $("msg").value = "";
 });
-
-document.querySelectorAll("[data-msg]").forEach(b => b.addEventListener("click", () => send(b.dataset.msg)));
 
 $("logout").addEventListener("click", () => {
   forgetLogin();
