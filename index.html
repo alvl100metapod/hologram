@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js 'sha256-vtTVmT+CN3tEsnpt2ENP+1MIa1u2Q4htzbNbEQQCQpU='; style-src 'unsafe-inline'; connect-src wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084; form-action 'none'; base-uri 'none'">
+<title>Hologram</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: -apple-system, system-ui, sans-serif; background: #111; color: #eee; max-width: 420px; margin: auto; padding: 16px; }
+  h2 { margin: 8px 0 4px; }
+  input, button { width: 100%; font-size: 18px; padding: 12px; margin: 6px 0; border-radius: 10px; border: 0; box-sizing: border-box; }
+  input { background: #222; color: #eee; }
+  button { background: #e0457b; color: #fff; }
+  .quick { background: #333; }
+  .small { background: none; color: #888; font-size: 14px; }
+  label { display: flex; gap: 8px; align-items: center; font-size: 15px; color: #aaa; }
+  label input { width: auto; }
+  #status { font-size: 14px; margin-bottom: 8px; }
+  details { margin-top: 16px; background: #1a1a1a; border-radius: 10px; padding: 8px 12px; }
+  summary { font-size: 18px; padding: 6px 0; cursor: pointer; }
+  .field { font-size: 14px; color: #aaa; margin-top: 10px; }
+  textarea { width: 100%; min-height: 140px; font-size: 16px; padding: 12px; border-radius: 10px; border: 0; box-sizing: border-box; background: #222; color: #eee; }
+  .ok { color: #5c5; } .bad { color: #e77; }
+  .days { display: grid; grid-template-columns: 48px 1fr; gap: 0 10px; align-items: center; }
+  .days span { color: #aaa; font-size: 15px; }
+  #msgs { min-height: 260px; }
+</style>
+</head>
+<body>
+<h2>Hologram</h2>
+<div id="status" class="bad">Not connected</div>
+
+<section id="login" hidden>
+  <form id="loginForm">
+    <input id="user" placeholder="Username" autocomplete="username" required>
+    <input id="pass" type="password" placeholder="Password" autocomplete="current-password" required>
+    <label><input id="remember" type="checkbox" checked> Remember on this phone</label>
+    <button>Log in</button>
+  </form>
+</section>
+
+<section id="main" hidden>
+  <form id="msgForm">
+    <input id="msg" maxlength="80" placeholder="Type a message" autocomplete="off">
+    <button>Send</button>
+  </form>
+  <button class="quick" data-msg="I love you">I love you</button>
+  <button class="quick" data-msg="Good morning beautiful">Good morning</button>
+  <details>
+    <summary>Settings</summary>
+    <form id="settingsForm">
+      <div class="field">Morning message time (leave blank to skip a day)</div>
+      <div class="days">
+        <span>Mon</span><input id="m1" type="time">
+        <span>Tue</span><input id="m2" type="time">
+        <span>Wed</span><input id="m3" type="time">
+        <span>Thu</span><input id="m4" type="time">
+        <span>Fri</span><input id="m5" type="time">
+        <span>Sat</span><input id="m6" type="time">
+        <span>Sun</span><input id="m0" type="time">
+      </div>
+      <div class="field">Wedding date</div>
+      <input id="wedding" type="date">
+      <div class="field">Anniversary (when you got together)</div>
+      <input id="anniversary" type="date">
+      <div class="field">Her birthday</div>
+      <input id="birthday" type="date">
+      <label><input id="valentines" type="checkbox" checked> Celebrate Valentine's Day</label>
+      <div class="field">Seconds per screen (alternates clock and a random animation)</div>
+      <input id="rotateSec" type="number" min="5" max="3600" value="30">
+      <div class="field">Morning messages (one per line, up to 60). Each is shown once before any repeats.</div>
+      <textarea id="msgs" maxlength="5200" placeholder="One message per line"></textarea>
+      <button type="button" class="quick" id="starter">Add starter messages</button>
+      <button>Save settings</button>
+    </form>
+  </details>
+  <button class="small" id="logout">Log out</button>
+</section>
+
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js" integrity="sha384-u4uqeACkFcoKl57rBQJHVGDd1pqhW4w8X3WjTu1ZksPdxoLqdt34jpoNkJisE25W" crossorigin="anonymous"></script>
+<script>
+const HOST = "wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084/mqtt";
+const TOPIC = "holo/msg";
+const TOPIC_CFG = "holo/config";
+let client = null;
+const $ = id => document.getElementById(id);
+
+function show(view) {
+  $("login").hidden = view !== "login";
+  $("main").hidden = view !== "main";
+}
+
+function setStatus(text, ok) {
+  $("status").textContent = text;
+  $("status").className = ok ? "ok" : "bad";
+}
+
+function saveLogin(u, p) { try { localStorage.setItem("holoLogin", JSON.stringify({ u, p })); } catch (e) {} }
+function loadLogin() { try { return JSON.parse(localStorage.getItem("holoLogin") || "null"); } catch (e) { return null; } }
+function forgetLogin() { try { localStorage.removeItem("holoLogin"); } catch (e) {} }
+
+function connect(user, pass) {
+  if (client) client.end(true);
+  setStatus("Connecting...", false);
+  client = mqtt.connect(HOST, {
+    username: user,
+    password: pass,
+    clientId: "holo-phone-" + crypto.getRandomValues(new Uint32Array(1))[0].toString(16),
+    clean: true,
+    reconnectPeriod: 5000,
+    connectTimeout: 10000
+  });
+  client.on("connect", () => {
+    setStatus("Connected", true);
+    show("main");
+    client.subscribe(TOPIC_CFG, { qos: 1 });   // Loads the saved settings into the form
+  });
+  client.on("message", (topic, payload) => { if (topic === TOPIC_CFG) fillSettings(payload.toString()); });
+  client.on("reconnect", () => setStatus("Reconnecting...", false));
+  client.on("offline", () => setStatus("Offline", false));
+  client.on("error", err => {
+    setStatus("Error: " + err.message, false);
+    if (/auth|not authorized|bad user/i.test(err.message)) {
+      client.end(true);
+      forgetLogin();
+      show("login");
+    }
+  });
+}
+
+function clean(text) { return text.replace(/[^\x20-\x7E]/g, "").trim().slice(0, 80); }
+
+function fillSettings(json) {
+  let c;
+  try { c = JSON.parse(json); } catch (e) { return; }
+  for (let i = 0; i < 7; i++) $("m" + i).value = (Array.isArray(c.mornings) && c.mornings[i]) || "";
+  $("rotateSec").value = c.rotateSec || 30;
+  $("wedding").value = c.wedding || "";
+  $("anniversary").value = c.anniversary || "";
+  $("birthday").value = c.birthday || "";
+  $("valentines").checked = c.valentines !== false;
+  $("msgs").value = Array.isArray(c.msgs) ? c.msgs.join("\n") : "";
+}
+
+$("settingsForm").addEventListener("submit", e => {
+  e.preventDefault();
+  if (!client || !client.connected) return;
+  const cfg = {
+    mornings: [0, 1, 2, 3, 4, 5, 6].map(i => $("m" + i).value),   // Sun..Sat
+    rotateSec: Math.min(3600, Math.max(5, parseInt($("rotateSec").value, 10) || 30)),
+    wedding: $("wedding").value,
+    anniversary: $("anniversary").value,
+    birthday: $("birthday").value,
+    valentines: $("valentines").checked,
+    msgs: $("msgs").value.split("\n").map(clean).filter(Boolean).slice(0, 60)
+  };
+  // retain = the cloud keeps the latest settings, so the device gets them on every reconnect
+  client.publish(TOPIC_CFG, JSON.stringify(cfg), { qos: 1, retain: true },
+    err => setStatus(err ? "Save failed" : "Settings saved", !err));
+});
+
+const STARTER = [
+  "Good morning beautiful",
+  "I love you more than yesterday",
+  "You make every day better",
+  "Have an amazing day, gorgeous",
+  "Thinking of you already",
+  "You're my favorite person",
+  "Rise and shine, sunshine",
+  "Can't wait to marry you",
+  "You've got this today",
+  "Coffee, then conquer the world",
+  "I'm so lucky to have you",
+  "Today is a good day to be loved",
+  "You are my home",
+  "Smile, someone adores you",
+  "Proud of you, always",
+  "Counting down the days with you",
+  "You + me = forever",
+  "Good morning, future wife",
+  "Hope your day is as sweet as you",
+  "You make my heart happy",
+  "Don't forget how amazing you are",
+  "Sending you a big hug",
+  "Every day with you is a gift",
+  "You light up my life",
+  "Go be awesome today",
+  "I'd choose you every time",
+  "My favorite hello is yours",
+  "You're stronger than you know",
+  "Can't stop thinking about you",
+  "Love you to the moon and back"
+];
+
+$("starter").addEventListener("click", () => {
+  const current = $("msgs").value.split("\n").map(clean).filter(Boolean);
+  const merged = current.concat(STARTER.filter(m => !current.includes(m))).slice(0, 60);
+  $("msgs").value = merged.join("\n");
+});
+
+function send(text) {
+  text = clean(text);
+  if (!text || !client || !client.connected) return;
+  client.publish(TOPIC, text, { qos: 1 }, err => setStatus(err ? "Send failed" : "Sent", !err));
+}
+
+$("loginForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const u = $("user").value.trim(), p = $("pass").value;
+  if ($("remember").checked) saveLogin(u, p);
+  $("pass").value = "";
+  connect(u, p);
+});
+
+$("msgForm").addEventListener("submit", e => {
+  e.preventDefault();
+  send($("msg").value);
+  $("msg").value = "";
+});
+
+document.querySelectorAll("[data-msg]").forEach(b => b.addEventListener("click", () => send(b.dataset.msg)));
+
+$("logout").addEventListener("click", () => {
+  forgetLogin();
+  if (client) client.end(true);
+  setStatus("Not connected", false);
+  show("login");
+});
+
+const saved = loadLogin();
+if (saved) connect(saved.u, saved.p); else show("login");
+</script>
+</body>
+</html>
