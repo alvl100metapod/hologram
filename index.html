@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js 'sha256-vtTVmT+CN3tEsnpt2ENP+1MIa1u2Q4htzbNbEQQCQpU='; style-src 'unsafe-inline'; connect-src wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js 'sha256-WqGVEiPVzClMKBQdCV0keaKYBO1iPwreAp//ICQ+oHI='; style-src 'unsafe-inline'; connect-src wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084; form-action 'none'; base-uri 'none'">
 <title>Hologram</title>
 <style>
   :root { color-scheme: dark; }
@@ -35,7 +35,7 @@
 
 <section id="login" hidden>
   <form id="loginForm">
-    <input id="user" placeholder="Username" autocomplete="username" required>
+    <input id="user" placeholder="Username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required>
     <input id="pass" type="password" placeholder="Password" autocomplete="current-password" required>
     <label><input id="remember" type="checkbox" checked> Remember on this phone</label>
     <button>Log in</button>
@@ -69,6 +69,9 @@
       <div class="field">Her birthday</div>
       <input id="birthday" type="date">
       <label><input id="valentines" type="checkbox" checked> Celebrate Valentine's Day</label>
+      <div class="field">Bedtime (fades over the hour before, back up at her morning time)</div>
+      <input id="bedtime" type="time">
+      <label><input id="nightOff" type="checkbox"> Turn screen fully off overnight (otherwise very dim)</label>
       <div class="field">Seconds per screen (alternates clock and a random animation)</div>
       <input id="rotateSec" type="number" min="5" max="3600" value="30">
       <div class="field">Morning messages (one per line, up to 60). Each is shown once before any repeats.</div>
@@ -138,6 +141,8 @@ function fillSettings(json) {
   try { c = JSON.parse(json); } catch (e) { return; }
   for (let i = 0; i < 7; i++) $("m" + i).value = (Array.isArray(c.mornings) && c.mornings[i]) || "";
   $("rotateSec").value = c.rotateSec || 30;
+  $("bedtime").value = c.bedtime || "";
+  $("nightOff").checked = c.nightOff === true;
   $("wedding").value = c.wedding || "";
   $("anniversary").value = c.anniversary || "";
   $("birthday").value = c.birthday || "";
@@ -151,6 +156,8 @@ $("settingsForm").addEventListener("submit", e => {
   const cfg = {
     mornings: [0, 1, 2, 3, 4, 5, 6].map(i => $("m" + i).value),   // Sun..Sat
     rotateSec: Math.min(3600, Math.max(5, parseInt($("rotateSec").value, 10) || 30)),
+    bedtime: $("bedtime").value,
+    nightOff: $("nightOff").checked,
     wedding: $("wedding").value,
     anniversary: $("anniversary").value,
     birthday: $("birthday").value,
