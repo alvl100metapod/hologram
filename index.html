@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js 'sha256-DJE/53qUMbwovFERQQwKz0zDcK8iYL4JxjPPpHbnPtQ='; style-src 'unsafe-inline'; connect-src wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084; img-src blob:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js 'sha256-VZyuHf+4jsUm59aKjBgHZD7ZTc2ICodmBwoWuphWDZ4='; style-src 'unsafe-inline'; connect-src wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084; img-src blob:; form-action 'none'; base-uri 'none'">
 <title>Hologram</title>
 <style>
   :root { color-scheme: dark; }
@@ -18,7 +18,9 @@
   .small { background: none; color: #888; font-size: 14px; }
   label { display: flex; gap: 8px; align-items: center; font-size: 15px; color: #aaa; }
   label input { width: auto; }
-  #status { font-size: 14px; margin-bottom: 8px; }
+  #status { font-size: 14px; padding: 8px 0; position: sticky; top: 0; background: #111; z-index: 1; }
+  [hidden] { display: none !important; }
+  button:disabled { opacity: .5; }
   details { margin-top: 16px; background: #1a1a1a; border-radius: 10px; padding: 8px 12px; }
   summary { font-size: 18px; padding: 6px 0; cursor: pointer; }
   .field { font-size: 14px; color: #aaa; margin-top: 10px; }
@@ -34,14 +36,16 @@
   .sched { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #222; border-radius: 10px; padding: 8px 12px; margin: 6px 0; font-size: 15px; }
   .sched small { color: #aaa; display: block; }
   .sched button { width: auto; padding: 6px 12px; margin: 0; font-size: 14px; background: #333; }
-  #preview { width: 100%; max-width: 264px; height: auto; aspect-ratio: 88 / 64; box-sizing: border-box; display: block; margin: 8px auto; image-rendering: pixelated; background: #000; border: 1px solid #333; border-radius: 6px; touch-action: none; }
+  #preview { width: 100%; max-width: 396px; height: auto; aspect-ratio: 264 / 192; box-sizing: border-box; display: block; margin: 8px auto; background: #000; border: 1px solid #333; border-radius: 6px; touch-action: none; }
   .stickers { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 4px; }
   .stickers button { font-size: 26px; padding: 6px 0; margin: 0; min-width: 0; background: #222; }
   .thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
   .thumbs div { text-align: center; }
-  .thumbs canvas { width: 100%; image-rendering: pixelated; background: #000; border-radius: 4px; }
+  .thumbs img { width: 100%; aspect-ratio: 264 / 192; background: #000; border-radius: 4px; }
   .thumbs button { padding: 4px; margin: 2px 0 0; font-size: 13px; background: #333; }
   input[type=file] { font-size: 15px; }
+  input[type=color] { height: 48px; padding: 4px; }
+  input[type=range] { padding: 12px 0; }
 </style>
 </head>
 <body>
@@ -75,23 +79,36 @@
 
   <details open>
     <summary>Pictures</summary>
-    <div class="field">Pick a sticker or photo, or draw on the preview with your finger.</div>
-    <canvas id="preview" width="88" height="64"></canvas>
-    <input id="caption" maxlength="14" placeholder="Caption (optional)" autocomplete="off">
+    <canvas id="preview" width="264" height="192"></canvas>
     <div class="row">
       <button type="button" id="picSend">Send now</button>
       <button type="button" class="quick" id="picAdd">Add to rotation</button>
     </div>
     <div class="row">
+      <button type="button" class="quick" id="picDraw">Draw</button>
+      <input id="inkColor" type="color" value="#ff5fa2" hidden aria-label="Pen color">
       <button type="button" class="quick" id="picClear">Clear</button>
-      <button type="button" class="quick" id="picInvert">Invert</button>
+    </div>
+    <input id="emoji" placeholder="Type any emoji (up to 6)" autocomplete="off" aria-label="Emoji">
+    <input id="caption" maxlength="24" placeholder="Caption (optional)" autocomplete="off">
+    <select id="effect" aria-label="Effect">
+      <option value="0">No effect</option>
+      <option value="1">Floating hearts</option>
+      <option value="2">Confetti</option>
+      <option value="3">Sparkles</option>
+      <option value="4">Snow</option>
+      <option value="5">Bubbles</option>
+    </select>
+    <div class="field">Your own photo</div>
+    <input id="photo" type="file" accept="image/*">
+    <div id="zoomRow" hidden>
+      <div class="field">Zoom (drag the picture to move it)</div>
+      <input id="zoom" type="range" min="1" max="4" step="0.05" value="1" aria-label="Zoom">
     </div>
     <div class="field">Stickers</div>
     <select id="stickerCat"></select>
     <div class="stickers" id="stickers"></div>
-    <div class="field">Your own photo</div>
-    <input id="photo" type="file" accept="image/*">
-    <div class="field">In the rotation (<span id="galCount">0</span>/24)</div>
+    <div class="field">In the rotation (<span id="albumCount">0</span>/24)</div>
     <div class="thumbs" id="thumbs"></div>
   </details>
 
@@ -107,6 +124,10 @@
       <button class="quick" data-anim="letter">Love letter</button>
       <button class="quick" data-anim="birds">Lovebirds</button>
       <button class="quick" data-anim="stars">Starry night</button>
+      <button class="quick" data-anim="snow">Snowy cabin</button>
+      <button class="quick" data-anim="fireworks">Fireworks</button>
+      <button class="quick" data-anim="fishbowl">Cat &amp; fishbowl</button>
+      <button class="quick" data-anim="rain">Rainy day frog</button>
     </div>
   </details>
 
@@ -114,7 +135,7 @@
     <summary>Scheduled messages</summary>
     <div class="field">When</div>
     <input id="schedAt" type="datetime-local">
-    <div class="field">Message</div>
+    <div class="field">Message (plain text, no emoji)</div>
     <input id="schedMsg" maxlength="80" placeholder="Happy first day at the new job!" autocomplete="off">
     <button type="button" id="schedAdd">Schedule it</button>
     <div id="schedList"></div>
@@ -140,12 +161,13 @@
       <div class="field">Her birthday</div>
       <input id="birthday" type="date">
       <label><input id="valentines" type="checkbox" checked> Celebrate Valentine's Day</label>
+      <label><input id="holidays" type="checkbox" checked> Celebrate Christmas and New Year's</label>
       <div class="field">Bedtime (fades over the hour before, back up at her morning time)</div>
       <input id="bedtime" type="time">
       <label><input id="nightOff" type="checkbox"> Turn screen fully off overnight (otherwise very dim)</label>
       <div class="field">Seconds per screen (alternates clock and a random animation)</div>
       <input id="rotateSec" type="number" min="5" max="3600" value="30">
-      <div class="field">Morning messages (one per line, up to 60). Each is shown once before any repeats.</div>
+      <div class="field">Morning messages (one per line, up to 60, no emoji). Each is shown once before any repeats.</div>
       <textarea id="msgs" maxlength="5200" placeholder="One message per line"></textarea>
       <button type="button" class="quick" id="starter">Add starter messages</button>
       <button>Save settings</button>
@@ -160,16 +182,31 @@ const HOST = "wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084/mqtt";
 const TOPIC = "holo/msg";
 const TOPIC_CFG = "holo/config";
 const TOPIC_PLAY = "holo/play";
-const TOPIC_IMG = "holo/img";
-const TOPIC_GALLERY = "holo/gallery";
-const IMG_W = 88, IMG_H = 64, MAX_GALLERY = 24;
-let gallery = [];            // Pictures in the rotation, as base64 strings
-let galleryLoaded = false;
+const TOPIC_SHOW = "holo/show";      // A picture to show now
+const TOPIC_ALBUM = "holo/album";    // List of pictures in the rotation
+const TOPIC_PIC = "holo/pic/";       // ...and the pictures themselves
+const PIC_W = 264, PIC_H = 192, MAX_ALBUM = 24;
+let album = [];              // [{ id, thumb }]
+let albumLoaded = false;
 const MAX_SCHEDULED = 30;
 let client = null;
 let scheduled = [];          // [{ at: unix seconds, msg }]
 let configLoaded = false;    // Don't save until the current settings have loaded, or they'd be wiped
 const $ = id => document.getElementById(id);
+
+function makeButton(text, className, onClick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = className;
+  b.textContent = text;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+// Fills a dropdown with the names of the lists, and how many are in each
+function fillSelect(select, lists) {
+  Object.keys(lists).forEach(name => select.add(new Option(name + " (" + lists[name].length + ")", name)));
+}
 
 const LIBRARY = {
   "Sweet": [
@@ -281,6 +318,31 @@ const LIBRARY = {
     "Have a roar-some day",
     "Pounce on today!"
   ],
+  "Siamese cats": [
+    "Meow. That's cat for I love you.",
+    "You're the cat's pajamas",
+    "Purrs incoming",
+    "The cats voted. You're the favorite.",
+    "One white toe, one big crush on you",
+    "I'd share my sunny spot with you",
+    "Paws what you're doing. I love you.",
+    "Feed me, then feed yourself. Love, the cat",
+    "You + me + the cats = home",
+    "Knocking things off the table for you"
+  ],
+  "Christmas & winter": [
+    "Merry Christmas, my love",
+    "All I want for Christmas is you",
+    "You're the best gift I've ever gotten",
+    "Meet me under the mistletoe",
+    "Baby it's cold outside. Cuddle?",
+    "Hot cocoa and you. Perfect night.",
+    "You sleigh me",
+    "Snow place I'd rather be than with you",
+    "You're on my nice list. Mostly.",
+    "Here's to our best year yet",
+    "First kiss of the new year is yours"
+  ],
   "Wedding": [
     "Can't wait to marry you",
     "Is it wedding day yet?",
@@ -312,7 +374,7 @@ function forgetLogin() { try { localStorage.removeItem("holoLogin"); } catch (e)
 
 function connect(user, pass) {
   if (client) client.end(true);
-  configLoaded = false;
+  configLoaded = albumLoaded = false;
   setStatus("Connecting...", false);
   client = mqtt.connect(HOST, {
     username: user,
@@ -327,11 +389,11 @@ function connect(user, pass) {
     show("main");
     // Loads the saved settings. If none exist yet, allow saving after a moment anyway.
     client.subscribe(TOPIC_CFG, { qos: 1 }, () => setTimeout(() => { configLoaded = true; }, 1500));
-    client.subscribe(TOPIC_GALLERY, { qos: 1 }, () => setTimeout(() => { galleryLoaded = true; }, 1500));
+    client.subscribe(TOPIC_ALBUM, { qos: 1 }, () => setTimeout(() => { albumLoaded = true; }, 1500));
   });
   client.on("message", (topic, payload) => {
     if (topic === TOPIC_CFG) { fillSettings(payload.toString()); configLoaded = true; }
-    if (topic === TOPIC_GALLERY) { fillGallery(payload.toString()); galleryLoaded = true; }
+    if (topic === TOPIC_ALBUM) { fillAlbum(payload.toString()); albumLoaded = true; }
   });
   client.on("reconnect", () => setStatus("Reconnecting...", false));
   client.on("offline", () => setStatus("Offline", false));
@@ -345,7 +407,22 @@ function connect(user, pass) {
   });
 }
 
-function clean(text) { return text.replace(/[^\x20-\x7E]/g, "").trim().slice(0, 80); }
+// Sends something to the cloud. retain = the cloud keeps the latest one for whenever the hologram reconnects.
+function publish(topic, payload, doneText, retain = false) {
+  if (!client || !client.connected) { setStatus("Not connected", false); return Promise.resolve(false); }
+  return new Promise(done => client.publish(topic, payload, { qos: 1, retain }, err => {
+    if (err) setStatus("Send failed", false); else if (doneText) setStatus(doneText, true);
+    done(!err);
+  }));
+}
+
+// Phones swap in curly quotes and long dashes. Turn them back into the plain ones the hologram has.
+function tidy(text) {
+  return text.replace(/[\u2018\u2019\u02BC]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, "-")
+    .replace(/\u2026/g, "...").replace(/\s+/g, " ").trim();
+}
+// Only what the hologram's own letters can show
+function clean(text) { return tidy(text).replace(/[^\x20-\x7E]/g, "").replace(/ +/g, " ").trim().slice(0, 80); }
 
 // ---------- Settings ----------
 
@@ -360,6 +437,7 @@ function fillSettings(json) {
   $("anniversary").value = c.anniversary || "";
   $("birthday").value = c.birthday || "";
   $("valentines").checked = c.valentines !== false;
+  $("holidays").checked = c.holidays !== false;
   $("msgs").value = Array.isArray(c.msgs) ? c.msgs.join("\n") : "";
   scheduled = Array.isArray(c.scheduled) ? c.scheduled.filter(s => s && typeof s.at === "number" && typeof s.msg === "string") : [];
   renderSchedule();
@@ -376,17 +454,15 @@ function buildConfig() {
     anniversary: $("anniversary").value,
     birthday: $("birthday").value,
     valentines: $("valentines").checked,
+    holidays: $("holidays").checked,
     msgs: $("msgs").value.split("\n").map(clean).filter(Boolean).slice(0, 60),
     scheduled: scheduled.filter(s => s.at > now - 3600).slice(0, MAX_SCHEDULED)   // Drop old ones
   };
 }
 
 function saveConfig(doneText) {
-  if (!client || !client.connected) { setStatus("Not connected", false); return; }
   if (!configLoaded) { setStatus("Still loading settings, try again", false); return; }
-  // retain = the cloud keeps the latest settings, so the device gets them on every reconnect
-  client.publish(TOPIC_CFG, JSON.stringify(buildConfig()), { qos: 1, retain: true },
-    err => setStatus(err ? "Save failed" : doneText, !err));
+  publish(TOPIC_CFG, JSON.stringify(buildConfig()), doneText, true);
 }
 
 $("settingsForm").addEventListener("submit", e => {
@@ -446,10 +522,7 @@ function renderSchedule() {
     const when = document.createElement("small");
     when.textContent = new Date(s.at * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     text.append(when, document.createTextNode(s.msg));
-    const del = document.createElement("button");
-    del.type = "button";
-    del.textContent = "Delete";
-    del.addEventListener("click", () => {
+    const del = makeButton("Delete", "", () => {
       scheduled = scheduled.filter(x => x !== s);
       renderSchedule();
       saveConfig("Removed");
@@ -475,247 +548,380 @@ $("schedAdd").addEventListener("click", () => {
 
 const STICKERS = {
   "Love": ["❤️","💕","💖","💘","💝","💞","💌","💋","🌹","💐","💍","💒","🥂","🍾","😘","🥰","😍","🫶","🤍","💑","👩‍❤️‍👨","🧸","🎀","✨"],
-  "Animals": ["🐸","🦁","🐆","🐯","🐅","🐱","🐈","🐶","🐼","🐨","🐧","🦊","🐰","🦉","🦋","🐢","🐬","🦒","🦓","🐘","🦛","🦜","🐝","🦄"],
-  "Food & drink": ["☕","🍕","🍩","🧁","🍰","🎂","🍪","🍫","🍓","🍑","🍉","🍔","🌮","🍣","🍿","🧋","🍦","🥐","🍜","🍷"],
-  "Nature": ["☀️","🌙","⭐","🌈","🌻","🌸","🌷","🍀","🌊","❄️","🔥","⚡","🌵","🍁","🌴","⛰️","🌺","🌼"],
-  "Fun": ["🎉","🎈","🎁","🏆","👑","💎","🎵","🎮","📸","✈️","🏖️","🚀","😂","😎","🤗","🙈","👻","🤪","💤","🥳","👋","👏","💪","🫡"]
+  "Christmas & winter": ["🎄","🎅","🤶","🦌","⛄","❄️","🎁","🔔","🌟","🍪","🥛","🕯️","🧣","🧤","⛸️","🛷","🍫","🏠","🧦","🎶","🐧","🥧","🎆","🥳"],
+  "Animals": ["🐸","🦁","🐆","🐯","🐅","🐱","🐈","😻","🐾","🐶","🐼","🐨","🐧","🦊","🐰","🦉","🦋","🐢","🐬","🦒","🦓","🐘","🦛","🦜","🐝","🦄","🦥","🦦","🐙","🐳"],
+  "Food & drink": ["☕","🍕","🍩","🧁","🍰","🎂","🍪","🍫","🍓","🍑","🍉","🍔","🌮","🍣","🍿","🧋","🍦","🥐","🍜","🍷","🥞","🍟","🍹","🥑"],
+  "Nature": ["☀️","🌙","⭐","🌈","🌻","🌸","🌷","🍀","🌊","❄️","🔥","⚡","🌵","🍁","🌴","⛰️","🌺","🌼","🌅","🌌","🍄","🪷"],
+  "Fun": ["🎉","🎈","🎁","🏆","👑","💎","🎵","🎮","📸","✈️","🏖️","🚀","😂","😎","🤗","🙈","👻","🤪","💤","🥳","👋","👏","💪","🫡","🤠","🪩","🎃","🛸"]
 };
+const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+const TEXT_FONT = '-apple-system,system-ui,"Segoe UI",sans-serif,' + EMOJI_FONT;
+
+function makeCanvas(w, h) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  return c;
+}
 
 const pv = $("preview");
 const pctx = pv.getContext("2d", { willReadFrequently: true });
-let source = null;   // What's in the preview: { type: "emoji", value } or { type: "photo", img }
+const ink = makeCanvas(PIC_W, PIC_H), inkCtx = ink.getContext("2d");   // Finger drawing, kept on its own layer
+let emojis = [];             // Up to 6 emoji...
+let photo = null;            // ...or a photo: { img, zoom, x, y }, where x and y are 0 to 1 across the spare edges
+let drawMode = false;
 
-function blank() {
-  pctx.fillStyle = "#000";
-  pctx.fillRect(0, 0, IMG_W, IMG_H);
+// Splits text into whole emoji (some are several characters glued together)
+function splitEmoji(text) {
+  const parts = window.Intl && Intl.Segmenter
+    ? Array.from(new Intl.Segmenter().segment(text), s => s.segment) : Array.from(text);
+  return parts.filter(s => s.trim());
 }
 
-// Stickers look best as solid shapes. Using the brightest color channel (not gray level)
-// keeps bright colors like red hearts solid while dark details (eyes, mouths) stay black.
-function threshold() {
-  const d = pctx.getImageData(0, 0, IMG_W, IMG_H);
-  for (let i = 0; i < d.data.length; i += 4) {
-    const v = Math.max(d.data[i], d.data[i + 1], d.data[i + 2]);
-    d.data[i] = d.data[i + 1] = d.data[i + 2] = v > 140 ? 255 : 0;
-    d.data[i + 3] = 255;
+// Draws one emoji as big as possible inside a box. Phones leave uneven gaps around emoji,
+// so this draws it large, finds its real edges, then scales that to fit.
+function drawEmoji(ctx, emoji, x, y, w, h) {
+  const size = 320, big = makeCanvas(size, size), b = big.getContext("2d", { willReadFrequently: true });
+  b.font = "200px " + EMOJI_FONT;
+  b.textAlign = "center";
+  b.textBaseline = "middle";
+  b.fillStyle = "#fff";
+  b.fillText(emoji, size / 2, size / 2);
+  const d = b.getImageData(0, 0, size, size).data;
+  let x0 = size, y0 = size, x1 = -1, y1 = -1;
+  for (let i = 3, p = 0; i < d.length; i += 4, p++) {
+    if (d[i] < 20) continue;
+    const px = p % size, py = (p / size) | 0;
+    if (px < x0) x0 = px; if (px > x1) x1 = px;
+    if (py < y0) y0 = py; if (py > y1) y1 = py;
+  }
+  if (x1 < 0) return;
+  const sw = x1 - x0 + 1, sh = y1 - y0 + 1, k = Math.min(w / sw, h / sh);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(big, x0, y0, sw, sh, x + (w - sw * k) / 2, y + (h - sh * k) / 2, sw * k, sh * k);
+}
+
+function photoBox() {
+  const k = Math.max(PIC_W / photo.img.width, PIC_H / photo.img.height) * photo.zoom;
+  const w = photo.img.width * k, h = photo.img.height * k;
+  return { w, h, x: (PIC_W - w) * photo.x, y: (PIC_H - h) * photo.y };
+}
+
+// The cube washes colors out a little, so photos get a small boost
+function punchUp() {
+  const d = pctx.getImageData(0, 0, PIC_W, PIC_H), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const gray = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+    for (let c = 0; c < 3; c++) p[i + c] = ((gray + (p[i + c] - gray) * 1.2) - 128) * 1.12 + 128;
   }
   pctx.putImageData(d, 0, 0);
 }
 
-// Floyd-Steinberg dithering: turns shades of gray into patterns of black and white dots
-function dither() {
-  const d = pctx.getImageData(0, 0, IMG_W, IMG_H);
-  const g = new Float32Array(IMG_W * IMG_H);
-  for (let i = 0; i < g.length; i++) g[i] = 0.299 * d.data[i * 4] + 0.587 * d.data[i * 4 + 1] + 0.114 * d.data[i * 4 + 2];
-  for (let y = 0; y < IMG_H; y++) for (let x = 0; x < IMG_W; x++) {
-    const i = y * IMG_W + x, old = g[i], v = old > 127 ? 255 : 0, err = old - v;
-    g[i] = v;
-    if (x + 1 < IMG_W) g[i + 1] += err * 7 / 16;
-    if (y + 1 < IMG_H) {
-      if (x > 0) g[i + IMG_W - 1] += err * 3 / 16;
-      g[i + IMG_W] += err * 5 / 16;
-      if (x + 1 < IMG_W) g[i + IMG_W + 1] += err / 16;
-    }
-  }
-  for (let i = 0; i < g.length; i++) { d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = g[i]; d.data[i * 4 + 3] = 255; }
-  pctx.putImageData(d, 0, 0);
-}
-
-// Caption goes on a black strip at the bottom so it stays readable
-function drawCaption() {
-  const text = clean($("caption").value);
-  if (!text) return;
-  pctx.fillStyle = "#000";
-  pctx.fillRect(0, IMG_H - 12, IMG_W, 12);
-  pctx.fillStyle = "#fff";
-  pctx.font = "bold 10px sans-serif";
+function drawCaption(text) {
+  let size = 30;
+  do { pctx.font = "800 " + size + "px " + TEXT_FONT; } while (pctx.measureText(text).width > PIC_W - 16 && --size > 12);
   pctx.textAlign = "center";
   pctx.textBaseline = "middle";
-  pctx.fillText(text, IMG_W / 2, IMG_H - 6, IMG_W - 2);
+  pctx.lineJoin = "round";
+  pctx.lineWidth = 6;
+  pctx.strokeStyle = "#000";
+  pctx.strokeText(text, PIC_W / 2, PIC_H - 20, PIC_W - 8);
+  pctx.fillStyle = "#fff";
+  pctx.fillText(text, PIC_W / 2, PIC_H - 20, PIC_W - 8);
 }
 
 function render() {
-  blank();
-  const hasCaption = clean($("caption").value).length > 0;
-  if (source && source.type === "emoji") {
-    const size = hasCaption ? 46 : 56;
-    pctx.font = size + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-    pctx.textAlign = "center";
-    pctx.textBaseline = "middle";
-    pctx.fillText(source.value, IMG_W / 2, hasCaption ? 27 : 34);
-    threshold();
-  } else if (source && source.type === "photo") {
-    const img = source.img;
-    const scale = Math.max(IMG_W / img.width, IMG_H / img.height);   // Fill the frame, crop the edges
-    const w = img.width * scale, h = img.height * scale;
-    pctx.filter = "contrast(1.3)";
-    pctx.drawImage(img, (IMG_W - w) / 2, (IMG_H - h) / 2, w, h);
-    pctx.filter = "none";
-    dither();
-  }
-  drawCaption();
-}
-
-function invert() {
-  const d = pctx.getImageData(0, 0, IMG_W, IMG_H);
-  for (let i = 0; i < d.data.length; i += 4) d.data[i] = d.data[i + 1] = d.data[i + 2] = 255 - d.data[i];
-  pctx.putImageData(d, 0, 0);
-}
-
-// Packs the preview into the display's format: 1 bit per pixel, 11 bytes per row
-function packPreview() {
-  const d = pctx.getImageData(0, 0, IMG_W, IMG_H).data;
-  const rowBytes = Math.ceil(IMG_W / 8);
-  const out = new Uint8Array(rowBytes * IMG_H);
-  for (let y = 0; y < IMG_H; y++) for (let x = 0; x < IMG_W; x++) {
-    if (d[(y * IMG_W + x) * 4] > 127) out[y * rowBytes + (x >> 3)] |= 0x80 >> (x & 7);
-  }
-  let s = "";
-  out.forEach(b => { s += String.fromCharCode(b); });
-  return btoa(s);
-}
-
-function unpackTo(canvas, b64) {
-  const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-  const ctx = canvas.getContext("2d");
-  const img = ctx.createImageData(IMG_W, IMG_H);
-  const rowBytes = Math.ceil(IMG_W / 8);
-  for (let y = 0; y < IMG_H; y++) for (let x = 0; x < IMG_W; x++) {
-    const on = bytes[y * rowBytes + (x >> 3)] & (0x80 >> (x & 7));
-    const i = (y * IMG_W + x) * 4;
-    img.data[i] = img.data[i + 1] = img.data[i + 2] = on ? 255 : 0;
-    img.data[i + 3] = 255;
-  }
-  ctx.putImageData(img, 0, 0);
-}
-
-function fillGallery(json) {
-  try {
-    const g = JSON.parse(json);
-    gallery = Array.isArray(g.imgs) ? g.imgs.filter(s => typeof s === "string").slice(0, MAX_GALLERY) : [];
-  } catch (e) { gallery = []; }
-  renderGallery();
-}
-
-function renderGallery() {
-  $("galCount").textContent = gallery.length;
-  const box = $("thumbs");
-  box.replaceChildren();
-  gallery.forEach((b64, i) => {
-    const cell = document.createElement("div");
-    const c = document.createElement("canvas");
-    c.width = IMG_W; c.height = IMG_H;
-    unpackTo(c, b64);
-    const del = document.createElement("button");
-    del.type = "button";
-    del.textContent = "Remove";
-    del.addEventListener("click", () => {
-      gallery.splice(i, 1);
-      renderGallery();
-      saveGallery("Removed from rotation");
+  pctx.fillStyle = "#000";
+  pctx.fillRect(0, 0, PIC_W, PIC_H);
+  const caption = tidy($("caption").value);
+  if (photo) {
+    const b = photoBox();
+    pctx.imageSmoothingQuality = "high";
+    pctx.drawImage(photo.img, b.x, b.y, b.w, b.h);
+    punchUp();
+  } else if (emojis.length) {
+    const rows = emojis.length > 3 ? 2 : 1, perRow = Math.ceil(emojis.length / rows);
+    const h = (PIC_H - (caption ? 42 : 0)) / rows;
+    emojis.forEach((e, i) => {
+      const row = Math.floor(i / perRow), inRow = Math.min(perRow, emojis.length - row * perRow);
+      const w = PIC_W / inRow;
+      drawEmoji(pctx, e, (i - row * perRow) * w + 6, row * h + 6, w - 12, h - 12);
     });
-    cell.append(c, del);
-    box.append(cell);
+  }
+  pctx.drawImage(ink, 0, 0);
+  if (caption) drawCaption(caption);
+}
+
+// A message with emoji in it goes out as a picture, since the hologram's own letters are plain text
+function drawTextCard(text) {
+  pctx.fillStyle = "#000";
+  pctx.fillRect(0, 0, PIC_W, PIC_H);
+  pctx.textAlign = "center";
+  pctx.textBaseline = "middle";
+  for (let size = 56; size >= 16; size -= 2) {
+    pctx.font = "800 " + size + "px " + TEXT_FONT;
+    const lines = [""];
+    text.split(/\s+/).forEach(word => {
+      const longer = (lines[lines.length - 1] + " " + word).trim();
+      if (pctx.measureText(longer).width <= PIC_W - 16 || !lines[lines.length - 1]) lines[lines.length - 1] = longer;
+      else lines.push(word);
+    });
+    const step = size * 1.18, fits = lines.length * step <= PIC_H - 8 && lines.every(l => pctx.measureText(l).width <= PIC_W - 16);
+    if (!fits && size > 16) continue;
+    pctx.fillStyle = "#fff";
+    lines.forEach((l, i) => pctx.fillText(l, PIC_W / 2, PIC_H / 2 + (i - (lines.length - 1) / 2) * step, PIC_W - 8));
+    return;
+  }
+}
+
+// ---------- Packing ----------
+// The hologram's picture format: "HP", version 2, effect number, the 256 best colors for this
+// picture (2 bytes each), then one byte per dot saying which color it is.
+
+const to565 = (r, g, b) => ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+const from565 = c => [(c >> 11) * 255 / 31, (c >> 5 & 63) * 255 / 63, (c & 31) * 255 / 31];
+
+// Picks the colors by repeatedly splitting the busiest, widest group of colors in two
+function bestColors(px) {
+  const count = new Uint32Array(65536);
+  for (let i = 0; i < px.length; i += 4) count[to565(px[i], px[i + 1], px[i + 2])]++;
+  const all = [];
+  for (let c = 1; c < 65536; c++) if (count[c]) all.push({ c, n: count[c], v: from565(c) });
+  const measure = list => {
+    let wide = 0, axis = 0, n = 0;
+    for (let a = 0; a < 3; a++) {
+      let lo = 255, hi = 0;
+      for (const p of list) { if (p.v[a] < lo) lo = p.v[a]; if (p.v[a] > hi) hi = p.v[a]; }
+      if (hi - lo > wide) { wide = hi - lo; axis = a; }
+    }
+    for (const p of list) n += p.n;
+    return { list, axis, n, score: list.length > 1 ? wide * Math.sqrt(n) : 0 };
+  };
+  const groups = all.length ? [measure(all)] : [];
+  while (groups.length && groups.length < 255) {
+    let best = 0;
+    for (let i = 1; i < groups.length; i++) if (groups[i].score > groups[best].score) best = i;
+    const g = groups[best];
+    if (!g.score) break;
+    g.list.sort((a, b) => a.v[g.axis] - b.v[g.axis]);
+    let half = 0, cut = 0;
+    while (cut < g.list.length - 1 && half < g.n / 2) half += g.list[cut++].n;
+    groups.splice(best, 1, measure(g.list.slice(0, cut)), measure(g.list.slice(cut)));
+  }
+  const colors = [0];                              // Color 0 is always true black, which looks see-through in the cube
+  groups.forEach(g => {
+    const sum = [0, 0, 0];
+    g.list.forEach(p => p.v.forEach((v, a) => { sum[a] += v * p.n; }));
+    colors.push(to565(...sum.map(s => Math.round(s / g.n))));
   });
+  while (colors.length < 256) colors.push(0);
+  return colors;
 }
 
-function saveGallery(doneText) {
-  if (!client || !client.connected) { setStatus("Not connected", false); return; }
-  if (!galleryLoaded) { setStatus("Still loading pictures, try again", false); return; }
-  client.publish(TOPIC_GALLERY, JSON.stringify({ imgs: gallery }), { qos: 1, retain: true },
-    err => setStatus(err ? "Save failed" : doneText, !err));
+function packPicture(effect) {
+  const px = pctx.getImageData(0, 0, PIC_W, PIC_H).data;
+  const colors = bestColors(px), rgb = colors.map(from565);
+  const out = new Uint8Array(4 + 512 + PIC_W * PIC_H);
+  out.set([72, 80, 2, effect]);
+  colors.forEach((c, i) => { out[4 + i * 2] = c & 255; out[5 + i * 2] = c >> 8; });
+  const known = new Int16Array(65536).fill(-1);
+  const nearest = (r, g, b) => {
+    const key = to565(r, g, b);
+    if (known[key] >= 0) return known[key];
+    let best = 0, bestD = Infinity;
+    for (let i = 0; i < 256; i++) {
+      const dr = r - rgb[i][0], dg = g - rgb[i][1], db = b - rgb[i][2], d = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return (known[key] = best);
+  };
+  // Dithering: whatever a dot's color gets wrong is passed to its neighbors, which hides banding
+  const W3 = (PIC_W + 2) * 3;
+  let err = new Float32Array(W3), next = new Float32Array(W3);
+  const fix = v => Math.max(0, Math.min(255, v | 0));
+  for (let y = 0; y < PIC_H; y++) {
+    for (let x = 0; x < PIC_W; x++) {
+      const i = (y * PIC_W + x) * 4, e = (x + 1) * 3;
+      if (px[i] < 6 && px[i + 1] < 6 && px[i + 2] < 6) continue;       // Leave black perfectly black
+      const want = [0, 1, 2].map(c => fix(px[i + c] + err[e + c]));
+      const pick = nearest(want[0], want[1], want[2]);
+      out[516 + y * PIC_W + x] = pick;
+      for (let c = 0; c < 3; c++) {
+        const d = (want[c] - rgb[pick][c]) * 0.85 / 16;
+        err[e + 3 + c] += d * 7; next[e - 3 + c] += d * 3; next[e + c] += d * 5; next[e + 3 + c] += d;
+      }
+    }
+    [err, next] = [next, err];
+    next.fill(0);
+  }
+  return out;
 }
 
-Object.keys(STICKERS).forEach(name => {
-  const opt = document.createElement("option");
-  opt.value = name;
-  opt.textContent = name + " (" + STICKERS[name].length + ")";
-  $("stickerCat").append(opt);
+// ---------- Album (pictures in the rotation) ----------
+
+function fillAlbum(json) {
+  try {
+    const a = JSON.parse(json);
+    album = (Array.isArray(a.pics) ? a.pics : []).filter(p =>
+      p && /^[0-9a-f]{8}$/.test(p.id) && typeof p.thumb === "string" && /^[A-Za-z0-9+/=]{1,4000}$/.test(p.thumb)).slice(0, MAX_ALBUM);
+  } catch (e) { album = []; }
+  renderAlbum();
+}
+
+function renderAlbum() {
+  $("albumCount").textContent = album.length;
+  $("thumbs").replaceChildren(...album.map(p => {
+    const cell = document.createElement("div"), img = new Image();
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(p.thumb), c => c.charCodeAt(0))], { type: "image/jpeg" }));
+    img.onload = img.onerror = () => URL.revokeObjectURL(url);
+    img.alt = "";
+    img.src = url;
+    cell.append(img, makeButton("Remove", "", async () => {
+      if (!albumLoaded) { setStatus("Still loading pictures, try again", false); return; }
+      const rest = album.filter(x => x.id !== p.id);
+      if (!await saveAlbum(rest, "Removed from rotation")) return;
+      publish(TOPIC_PIC + p.id, "", null, true);          // Clears the cloud's copy too
+    }));
+    return cell;
+  }));
+}
+
+async function saveAlbum(list, doneText) {
+  if (!await publish(TOPIC_ALBUM, JSON.stringify({ pics: list }), doneText, true)) return false;
+  album = list;
+  renderAlbum();
+  return true;
+}
+
+function makeThumb() {
+  const c = makeCanvas(88, 64), ctx = c.getContext("2d");
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(pv, 0, 0, 88, 64);
+  let data, quality = 0.7;
+  do { data = c.toDataURL("image/jpeg", quality).split(",")[1]; quality -= 0.1; } while (data.length > 1750 && quality > 0.05);
+  return data;                                            // Kept tiny so the whole list fits in one message
+}
+
+const isBlank = () => !photo && !emojis.length && !hasInk && !tidy($("caption").value);
+const BEHIND = 128;                                       // Effects go behind stickers, but in front of photos
+const effect = () => (parseInt($("effect").value, 10) || 0) + (photo ? 0 : BEHIND);
+
+$("picSend").addEventListener("click", () => {
+  if (isBlank()) { setStatus("Pick a sticker or photo first", false); return; }
+  publish(TOPIC_SHOW, packPicture(effect()), "Picture sent");
 });
 
+$("picAdd").addEventListener("click", async () => {
+  if (isBlank()) { setStatus("Pick a sticker or photo first", false); return; }
+  if (!albumLoaded) { setStatus("Still loading pictures, try again", false); return; }
+  if (album.length >= MAX_ALBUM) { setStatus("Rotation is full (24). Remove one first.", false); return; }
+  $("picAdd").disabled = true;
+  const id = crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, "0"), thumb = makeThumb();
+  // The picture goes up first, so it's already there when the hologram hears about it
+  if (await publish(TOPIC_PIC + id, packPicture(effect()), null, true)) await saveAlbum(album.concat({ id, thumb }), "Added to rotation");
+  $("picAdd").disabled = false;
+});
+
+// ---------- Picking and editing ----------
+
+function setEmojis(text) {
+  emojis = splitEmoji(text).slice(0, 6);
+  photo = null;
+  $("photo").value = "";
+  $("zoomRow").hidden = true;
+  render();
+}
+
+fillSelect($("stickerCat"), STICKERS);
 function renderStickers() {
-  const box = $("stickers");
-  box.replaceChildren();
-  STICKERS[$("stickerCat").value].forEach(e => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = e;
-    b.addEventListener("click", () => { source = { type: "emoji", value: e }; render(); });
-    box.append(b);
-  });
+  $("stickers").replaceChildren(...STICKERS[$("stickerCat").value].map(e =>
+    makeButton(e, "", () => { $("emoji").value = e; setEmojis(e); })));
 }
 $("stickerCat").addEventListener("change", renderStickers);
 renderStickers();
+$("emoji").addEventListener("input", () => setEmojis($("emoji").value));
 
 $("photo").addEventListener("change", () => {
   const file = $("photo").files[0];
   if (!file) return;
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => { source = { type: "photo", img }; render(); URL.revokeObjectURL(url); };
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => {
+    // Shrink big photos in steps, which keeps them smooth instead of jagged
+    let src = img, w = img.width, h = img.height;
+    while (Math.min(w, h) > 1200) {
+      w = Math.round(w / 2); h = Math.round(h / 2);
+      const c = makeCanvas(w, h), ctx = c.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(src, 0, 0, w, h);
+      src = c;
+    }
+    URL.revokeObjectURL(url);
+    photo = { img: src, zoom: 1, x: 0.5, y: 0.35 };       // Faces are usually above the middle
+    emojis = [];
+    $("emoji").value = "";
+    $("zoom").value = 1;
+    $("zoomRow").hidden = false;
+    render();
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); setStatus("Couldn't open that photo", false); };
   img.src = url;
 });
-
+$("zoom").addEventListener("input", () => { if (photo) { photo.zoom = parseFloat($("zoom").value); render(); } });
 $("caption").addEventListener("input", render);
-$("picClear").addEventListener("click", () => { source = null; $("caption").value = ""; $("photo").value = ""; blank(); });
-$("picInvert").addEventListener("click", invert);
 
-// Finger drawing directly on the preview
-let drawing = false, last = null;
-function pvPoint(e) {
+let hasInk = false;
+$("picClear").addEventListener("click", () => {
+  inkCtx.clearRect(0, 0, PIC_W, PIC_H);
+  hasInk = false;
+  photo = null;
+  emojis = [];
+  ["caption", "emoji", "photo"].forEach(id => { $(id).value = ""; });
+  $("zoomRow").hidden = true;
+  render();
+});
+
+$("picDraw").addEventListener("click", () => {
+  drawMode = !drawMode;
+  $("picDraw").textContent = drawMode ? "Done drawing" : "Draw";
+  $("inkColor").hidden = !drawMode;
+});
+
+// One finger on the preview either draws or slides the photo around
+let last = null;
+const pvPoint = e => {
   const r = pv.getBoundingClientRect();
-  return { x: (e.clientX - r.left) * IMG_W / r.width, y: (e.clientY - r.top) * IMG_H / r.height };
-}
-pv.addEventListener("pointerdown", e => { drawing = true; last = pvPoint(e); pv.setPointerCapture(e.pointerId); });
+  return { x: (e.clientX - r.left) * PIC_W / r.width, y: (e.clientY - r.top) * PIC_H / r.height };
+};
+pv.addEventListener("pointerdown", e => { last = pvPoint(e); pv.setPointerCapture(e.pointerId); });
 pv.addEventListener("pointermove", e => {
-  if (!drawing) return;
+  if (!last) return;
   const p = pvPoint(e);
-  pctx.strokeStyle = "#fff";
-  pctx.lineWidth = 2;
-  pctx.lineCap = "round";
-  pctx.beginPath();
-  pctx.moveTo(last.x, last.y);
-  pctx.lineTo(p.x, p.y);
-  pctx.stroke();
+  if (drawMode) {
+    inkCtx.strokeStyle = $("inkColor").value;
+    inkCtx.lineWidth = 6;
+    inkCtx.lineCap = "round";
+    inkCtx.beginPath();
+    inkCtx.moveTo(last.x, last.y);
+    inkCtx.lineTo(p.x, p.y);
+    inkCtx.stroke();
+    hasInk = true;
+  } else if (photo) {
+    const b = photoBox(), hold = v => Math.max(0, Math.min(1, v));
+    if (b.w > PIC_W + 1) photo.x = hold(photo.x - (p.x - last.x) / (b.w - PIC_W));
+    if (b.h > PIC_H + 1) photo.y = hold(photo.y - (p.y - last.y) / (b.h - PIC_H));
+  }
   last = p;
+  render();
 });
-pv.addEventListener("pointerup", () => { drawing = false; });
-pv.addEventListener("pointercancel", () => { drawing = false; });
+["pointerup", "pointercancel"].forEach(n => pv.addEventListener(n, () => { last = null; }));
 
-$("picSend").addEventListener("click", () => {
-  if (!client || !client.connected) { setStatus("Not connected", false); return; }
-  client.publish(TOPIC_IMG, packPreview(), { qos: 1 }, err => setStatus(err ? "Send failed" : "Picture sent", !err));
-});
-
-$("picAdd").addEventListener("click", () => {
-  if (gallery.length >= MAX_GALLERY) { setStatus("Rotation is full (24). Remove one first.", false); return; }
-  gallery.push(packPreview());
-  renderGallery();
-  saveGallery("Added to rotation");
-});
-
-blank();
+render();
 
 // ---------- Library and sending ----------
 
-Object.keys(LIBRARY).forEach(name => {
-  const opt = document.createElement("option");
-  opt.value = name;
-  opt.textContent = name + " (" + LIBRARY[name].length + ")";
-  $("category").append(opt);
-});
-
+fillSelect($("category"), LIBRARY);
 function renderChips() {
-  const box = $("chips");
-  box.replaceChildren();
-  LIBRARY[$("category").value].forEach(text => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "chip";
-    b.textContent = text;
-    b.addEventListener("click", () => { $("msg").value = text; $("msg").focus(); });
-    box.append(b);
-  });
+  $("chips").replaceChildren(...LIBRARY[$("category").value].map(text =>
+    makeButton(text, "chip", () => { $("msg").value = text; $("msg").focus(); })));
 }
 $("category").addEventListener("change", renderChips);
 renderChips();
@@ -726,16 +932,17 @@ $("surprise").addEventListener("click", () => {
 });
 
 function send(text) {
-  text = clean(text);
-  if (!text || !client || !client.connected) return;
-  client.publish(TOPIC, text, { qos: 1 }, err => setStatus(err ? "Send failed" : "Sent", !err));
+  text = tidy(text);
+  if (!text) return Promise.resolve(false);
+  if (/^[\x20-\x7E]+$/.test(text)) return publish(TOPIC, text.slice(0, 80), "Sent");
+  drawTextCard(text);
+  const picture = packPicture(1 + BEHIND);        // 1 = floating hearts
+  render();                                       // Put the preview back how it was
+  return publish(TOPIC_SHOW, picture, "Sent");
 }
 
-document.querySelectorAll("[data-anim]").forEach(b => b.addEventListener("click", () => {
-  if (!client || !client.connected) return;
-  client.publish(TOPIC_PLAY, b.dataset.anim, { qos: 1 },
-    err => setStatus(err ? "Send failed" : "Playing " + b.textContent, !err));
-}));
+document.querySelectorAll("[data-anim]").forEach(b => b.addEventListener("click", () =>
+  publish(TOPIC_PLAY, b.dataset.anim, "Playing " + b.textContent)));
 
 $("loginForm").addEventListener("submit", e => {
   e.preventDefault();
@@ -747,8 +954,7 @@ $("loginForm").addEventListener("submit", e => {
 
 $("msgForm").addEventListener("submit", e => {
   e.preventDefault();
-  send($("msg").value);
-  $("msg").value = "";
+  send($("msg").value).then(ok => { if (ok) $("msg").value = ""; });   // Keep it if it didn't send
 });
 
 $("logout").addEventListener("click", () => {
