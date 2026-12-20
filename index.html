@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="Hologram">
 <meta name="theme-color" content="#0e0b16">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js 'sha256-i5BVW5TrGwsViyYWPt3MhT6Bo7NBs+gb6bzqnG4W7ls='; style-src 'unsafe-inline'; connect-src wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084; img-src 'self' blob:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js 'sha256-GuqI/U6NcZjkS9xRRdQ7z0wMFaor1yWsrokF3BJiCII='; style-src 'unsafe-inline'; connect-src wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084; img-src 'self' blob:; form-action 'none'; base-uri 'none'">
 <title>Hologram</title>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
@@ -235,7 +235,7 @@
 <main id="tab-settings" hidden>
   <form id="settingsForm">
     <h2 style="margin-top:6px">Good morning</h2>
-    <p class="hint" style="margin-bottom:10px">When her morning message shows up. Leave a day blank to skip it.</p>
+    <p class="hint" style="margin-bottom:10px">When her morning message shows up. The frog comes up with the sun first. Leave a day blank to skip it.</p>
     <div class="list">
       <label>Monday<input id="m1" type="time"></label>
       <label>Tuesday<input id="m2" type="time"></label>
@@ -256,7 +256,7 @@
       <label>Bedtime<input id="bedtime" type="time"></label>
       <label>Screen fully off overnight<input id="nightOff" type="checkbox"></label>
     </div>
-    <p class="hint" style="margin-top:10px">Fades out over the hour before bedtime and comes back at her morning time.</p>
+    <p class="hint" style="margin-top:10px">The plushies get tucked in and the screen fades out over the hour before. It comes back at her morning time.</p>
     <h2>Big days</h2>
     <div class="list">
       <label>Wedding<input id="wedding" type="date"></label>
@@ -309,7 +309,8 @@ const SCENES = {
   ],
   "Plushies": [
     ["plushies", "Family portrait"], ["grumps", "The grumps"], ["crabs", "Crab dance-off"],
-    ["reef", "The reef"], ["isopod", "Honk!"], ["gecko", "Gecko in the glass"]
+    ["reef", "The reef"], ["isopod", "Honk!"], ["gecko", "Gecko in the glass"], ["daily", "Plushie of the day"],
+    ["goose", "Special delivery"], ["sunrise", "Good morning frog"], ["bedtime", "Bedtime pile"], ["party", "Birthday octopus"]
   ],
   "Cats and critters": [
     ["cat", "Dancing Siamese"], ["meadow", "Siamese meadow"], ["fishbowl", "Cat and fishbowl"], ["savanna", "Savanna"],
@@ -812,6 +813,8 @@ async function packPicture(ctx, effect) {
 
 const mctx = $("msgPreview").getContext("2d", { willReadFrequently: true });
 const BEHIND = 128;                                       // Effects go behind stickers, but in front of photos
+const BY_GOOSE = 64;                                      // The goose brings messages, but not stickers and photos
+const ON_ITS_WAY = "The goose is on its way";
 
 function showDraft() {
   const text = tidy($("msg").value);
@@ -824,9 +827,9 @@ $("msg").addEventListener("input", showDraft);
 async function send(text) {
   text = tidy(text);
   if (!text) { say("Type a message first", false); return false; }
-  if (/^[\x20-\x7E]+$/.test(text)) return publish(TOPIC, text.slice(0, 80), "Sent");
+  if (/^[\x20-\x7E]+$/.test(text)) return publish(TOPIC, text.slice(0, 80), ON_ITS_WAY);
   drawText(mctx, text);
-  return publish(TOPIC_SHOW, await packPicture(mctx, 1 + BEHIND), "Sent");   // 1 = floating hearts
+  return publish(TOPIC_SHOW, await packPicture(mctx, 1 + BEHIND + BY_GOOSE), ON_ITS_WAY);   // 1 = floating hearts
 }
 
 $("msgForm").addEventListener("submit", async e => {
