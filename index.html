@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="Hologram">
 <meta name="theme-color" content="#0e0b16">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js 'sha256-I0AERVeJ0MHus0d01fKL9HD1KWVynYvZBXjrCWofp+E='; style-src 'unsafe-inline'; connect-src wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084; img-src 'self' blob:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js 'sha256-qxuP15sS2mkUSLZln7joWgCwTGkUbNhhLIY/fgFiV9w='; style-src 'unsafe-inline'; connect-src wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084; img-src 'self' blob:; form-action 'none'; base-uri 'none'">
 <title>Hologram</title>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
@@ -61,14 +61,13 @@
   #online::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
   #online.ok::before { background: var(--good); }
   .top { display: flex; align-items: center; gap: 12px; }
-  #bleGo { min-height: 38px; width: 38px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
-  #bleGo svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* Over Bluetooth only sending works, so the rest is hidden */
-  .ble #bleGo { background: var(--rose); color: #1b1526; }
-  .ble [data-tab=later], .ble [data-tab=settings], .ble #picAdd, .ble .rotation, .ble #thumbs { display: none; }
-  .ble nav { grid-template-columns: repeat(3, 1fr); }
-  .ble .pair { grid-template-columns: 1fr; }
+  /* On the hologram's own WiFi only sending works, so the rest is hidden */
+  .away [data-tab=later], .away [data-tab=settings], .away #picAdd, .away .rotation, .away #thumbs { display: none; }
+  .away nav { grid-template-columns: repeat(3, 1fr); }
+  .away .pair { grid-template-columns: 1fr; }
+  #code { font-size: 28px; text-align: center; letter-spacing: 6px; }
+  #wifiLink { display: block; text-align: center; padding: 14px; color: var(--dim); }
   main { padding: 0 var(--pad); }
 
   /* The stage: shows what the cube will show */
@@ -158,7 +157,6 @@
   <h1 id="title">Hologram</h1>
   <div class="top">
     <div id="online" role="status">Not connected</div>
-    <button type="button" id="bleGo" aria-label="Bluetooth"><svg viewBox="0 0 24 24"><path d="M6.5 7.5l11 9L12 21V3l5.5 4.5-11 9"/></svg></button>
   </div>
 </header>
 
@@ -170,7 +168,12 @@
     <label>Stay logged in on this phone<input id="remember" type="checkbox" checked></label>
     <button class="main">Log in</button>
   </form>
-  <button type="button" class="plain" id="bleLogin" style="width:100%;margin-top:8px">Hologram away from its WiFi? Use Bluetooth</button>
+  <form id="codeForm" class="stack" hidden>
+    <p class="hint">Type the code on the hologram's screen</p>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-label="Code" required>
+    <button class="main">Connect</button>
+    <a id="wifiLink" href="/wifi">Connect the hologram to WiFi here instead</a>
+  </form>
 </section>
 
 <div id="app" hidden>
@@ -625,8 +628,14 @@ function connect(user, pass) {
 
 // Sends something to the cloud. retain = the cloud keeps the latest one for whenever the hologram reconnects.
 function publish(topic, payload, doneText, retain = false) {
-  if (inbox) return bleSend(BLE_KINDS[topic], payload).then(() => { if (doneText) say(doneText); return true; },
-                                                           () => { say("That didn't send, try again", false); return false; });
+  if (AWAY) {
+    if (!AWAY_KINDS[topic]) { say("That needs the hologram's home WiFi", false); return Promise.resolve(false); }
+    return awaySend(AWAY_KINDS[topic], payload).then(() => { if (doneText) say(doneText); return true; }, e => {
+      if (e.status === 403) askCode("The hologram restarted, so it has a new code");
+      else say(e.status === 429 ? awayTrouble(e) : "That didn't send, try again", false);
+      return false;
+    });
+  }
   if (!client || !client.connected) { say("Not connected yet, try again in a moment", false); return Promise.resolve(false); }
   return new Promise(done => client.publish(topic, payload, { qos: 1, retain }, err => {
     if (err) say("That didn't send, try again", false); else if (doneText) say(doneText);
@@ -634,89 +643,60 @@ function publish(topic, payload, doneText, retain = false) {
   }));
 }
 
-// ---------- Bluetooth, for when the hologram is away from its WiFi ----------
+// ---------- Away from home: on the hologram's own WiFi, the page comes from the hologram ----------
 
-const BLE_SERVICE = "b659d3c1-a8f6-43b0-bb7b-76e5c0f0557a";   // Same as in bluetooth.h
-const BLE_INBOX = "96ae1746-f04a-40f9-af26-2221e93708b5";
-const BLE_KINDS = { [TOPIC]: "m", [TOPIC_SHOW]: "s", [TOPIC_PLAY]: "p" };   // All that can go this way
-let bleDevice = null, inbox = null, bleQueue = Promise.resolve();
-
-// Goes in pieces the hologram puts back together. The first says what it is and how long.
-function bleSend(kind, data) {
-  if (!kind) return Promise.reject(new Error("Not over Bluetooth"));
-  if (typeof data === "string") data = new TextEncoder().encode(data);
-  const n = data.length;
-  const job = bleQueue.then(async () => {
-    let at = 0;
-    do {
-      const head = at === 0 ? [1, kind.charCodeAt(0), n & 255, n >> 8 & 255, n >> 16 & 255, n >>> 24] : [2];
-      const piece = data.subarray(at, at + 500 - head.length), packet = new Uint8Array(head.length + piece.length);
-      packet.set(head);
-      packet.set(piece, head.length);
-      await inbox.writeValueWithResponse(packet);
-      at += piece.length;
-    } while (at < n);
-  });
-  bleQueue = job.catch(() => {});
-  return job;
-}
+const AWAY = false;                      // make_away_page.py turns this on for the copy inside the hologram
+const AWAY_KINDS = { [TOPIC]: "m", [TOPIC_SHOW]: "s", [TOPIC_PLAY]: "p" };   // All that can go this way
+let awayCode = sessionStorage.getItem("holoCode") || "";
 
 function timeNow() {
   const s = Math.floor(Date.now() / 1000);
   return new Uint8Array([s & 255, s >> 8 & 255, s >> 16 & 255, s >>> 24]);
 }
 
-async function bleConnect() {
-  if (bleDevice) { bleDevice.gatt.disconnect(); return; }             // Tapping again disconnects
-  if (!navigator.bluetooth) { say("Bluetooth needs Chrome on Android or a computer. On iPhone, use the free Bluefy app.", false); return; }
-  let device;
-  try { device = await navigator.bluetooth.requestDevice({ filters: [{ services: [BLE_SERVICE] }] }); }
-  catch (e) { return; }                                                // Closed the list without picking
-  setOnline("Connecting", false);
-  say("If your phone asks for a code, it's on the hologram");
-  try {
-    // Sending the time is the first thing, and it waits while the code gets typed. If this phone
-    // forgot the hologram, the first try fails and the hologram drops the old pairing, so it reconnects.
-    for (let tries = 0; ; tries++) {
-      try {
-        if (!device.gatt.connected) inbox = null;
-        if (!inbox) inbox = await (await (await device.gatt.connect()).getPrimaryService(BLE_SERVICE)).getCharacteristic(BLE_INBOX);
-        await bleSend("t", timeNow());
-        break;
-      } catch (e) {
-        if (tries >= 20) throw e;
-        await new Promise(r => setTimeout(r, 1500));
-      }
-    }
-  } catch (e) {
-    inbox = null;
-    if (device.gatt.connected) device.gatt.disconnect();
-    const cloud = !!(client && client.connected);
-    setOnline(cloud ? "Connected" : "Not connected", cloud);
-    say("Couldn't connect over Bluetooth", false);
-    return;
-  }
-  bleDevice = device;
-  device.addEventListener("gattserverdisconnected", bleLost);
-  if (client) { client.end(true); client = null; }
-  document.body.classList.add("ble");
-  setOnline("Bluetooth", true);
+// Sends one thing with the code. Fails with .status 403 (wrong code) or 429 (too many wrong codes).
+async function awaySend(kind, data) {
+  if (typeof data === "string") data = new TextEncoder().encode(data);
+  const form = new FormData();
+  form.append("d", new Blob([data]), "d");
+  const r = await fetch("/send?k=" + kind + "&code=" + encodeURIComponent(awayCode), { method: "POST", body: form });
+  if (!r.ok) { const e = new Error("Not sent"); e.status = r.status; throw e; }
+}
+
+function awayTrouble(e) {
+  if (e.status === 429) return "Too many wrong codes, wait a minute";
+  if (e.status === 403) return "That code isn't right";
+  return "Can't reach the hologram. Is this phone on its WiFi?";
+}
+
+// Shows the code box. The hologram puts its code up when it gets a send without it.
+function askCode(why) {
+  awayCode = "";
+  sessionStorage.removeItem("holoCode");
+  document.body.classList.remove("away");
+  setOnline("Hologram WiFi", false);
+  show("login");
+  if (why) say(why, false);
+  awaySend("t", timeNow()).catch(() => {});
+}
+
+function enterAway() {
+  document.body.classList.add("away");
+  setOnline("Hologram WiFi", true);
   show("app");
   showTab("message");
-  say("Connected over Bluetooth");
 }
 
-function bleLost() {
-  bleDevice = inbox = null;
-  document.body.classList.remove("ble");
-  say("Bluetooth disconnected", false);
-  const saved = loadLogin();
-  if (saved) connect(saved.u, saved.p);
-  else { setOnline("Not connected", false); show("login"); }
-}
-
-$("bleGo").addEventListener("click", bleConnect);
-$("bleLogin").addEventListener("click", bleConnect);
+$("codeForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  awayCode = $("code").value.replace(/\D/g, "");
+  try { await awaySend("t", timeNow()); }                            // The hologram's clock comes from the phone
+  catch (err) { awayCode = ""; say(awayTrouble(err), false); return; }
+  sessionStorage.setItem("holoCode", awayCode);
+  $("code").value = "";
+  enterAway();
+  say("Connected");
+});
 
 // Phones swap in curly quotes and long dashes. Turn them back into the plain ones the hologram has.
 function tidy(text) {
@@ -1310,8 +1290,15 @@ $("logout").addEventListener("click", () => {
 });
 
 showTab("message");
-const saved = loadLogin();
-if (saved) { show("app"); connect(saved.u, saved.p); } else show("login");
+if (AWAY) {
+  $("loginForm").hidden = true;
+  $("codeForm").hidden = false;
+  if (awayCode) awaySend("t", timeNow()).then(enterAway, () => askCode());   // Still the same code?
+  else askCode();
+} else {
+  const saved = loadLogin();
+  if (saved) { show("app"); connect(saved.u, saved.p); } else show("login");
+}
 </script>
 </body>
 </html>
