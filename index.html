@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="Hologram">
 <meta name="theme-color" content="#0e0b16">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js 'sha256-GuqI/U6NcZjkS9xRRdQ7z0wMFaor1yWsrokF3BJiCII='; style-src 'unsafe-inline'; connect-src wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084; img-src 'self' blob:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js 'sha256-I0AERVeJ0MHus0d01fKL9HD1KWVynYvZBXjrCWofp+E='; style-src 'unsafe-inline'; connect-src wss://k0f1c011.ala.eu-central-1.emqxsl.com:8084; img-src 'self' blob:; form-action 'none'; base-uri 'none'">
 <title>Hologram</title>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
@@ -60,6 +60,15 @@
   #online { font-size: 13px; color: var(--dim); display: flex; align-items: center; gap: 7px; }
   #online::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
   #online.ok::before { background: var(--good); }
+  .top { display: flex; align-items: center; gap: 12px; }
+  #bleGo { min-height: 38px; width: 38px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
+  #bleGo svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Over Bluetooth only sending works, so the rest is hidden */
+  .ble #bleGo { background: var(--rose); color: #1b1526; }
+  .ble [data-tab=later], .ble [data-tab=settings], .ble #picAdd, .ble .rotation, .ble #thumbs { display: none; }
+  .ble nav { grid-template-columns: repeat(3, 1fr); }
+  .ble .pair { grid-template-columns: 1fr; }
   main { padding: 0 var(--pad); }
 
   /* The stage: shows what the cube will show */
@@ -147,7 +156,10 @@
 <body>
 <header>
   <h1 id="title">Hologram</h1>
-  <div id="online" role="status">Not connected</div>
+  <div class="top">
+    <div id="online" role="status">Not connected</div>
+    <button type="button" id="bleGo" aria-label="Bluetooth"><svg viewBox="0 0 24 24"><path d="M6.5 7.5l11 9L12 21V3l5.5 4.5-11 9"/></svg></button>
+  </div>
 </header>
 
 <section id="login" hidden>
@@ -158,6 +170,7 @@
     <label>Stay logged in on this phone<input id="remember" type="checkbox" checked></label>
     <button class="main">Log in</button>
   </form>
+  <button type="button" class="plain" id="bleLogin" style="width:100%;margin-top:8px">Hologram away from its WiFi? Use Bluetooth</button>
 </section>
 
 <div id="app" hidden>
@@ -209,9 +222,9 @@
     <input id="caption" maxlength="24" placeholder="Caption" aria-label="Caption" autocomplete="off">
     <div class="pills" id="effects"></div>
   </div>
-  <h2>In the rotation</h2>
-  <p class="hint" id="albumNote" style="margin-bottom:12px"></p>
-  <div id="thumbs"></div>
+  <h2 class="rotation">In the rotation</h2>
+  <p class="hint rotation" id="albumNote" style="margin-bottom:12px"></p>
+  <div id="thumbs" class="rotation"></div>
 </main>
 
 <main id="tab-scenes" hidden>
@@ -612,12 +625,98 @@ function connect(user, pass) {
 
 // Sends something to the cloud. retain = the cloud keeps the latest one for whenever the hologram reconnects.
 function publish(topic, payload, doneText, retain = false) {
+  if (inbox) return bleSend(BLE_KINDS[topic], payload).then(() => { if (doneText) say(doneText); return true; },
+                                                           () => { say("That didn't send, try again", false); return false; });
   if (!client || !client.connected) { say("Not connected yet, try again in a moment", false); return Promise.resolve(false); }
   return new Promise(done => client.publish(topic, payload, { qos: 1, retain }, err => {
     if (err) say("That didn't send, try again", false); else if (doneText) say(doneText);
     done(!err);
   }));
 }
+
+// ---------- Bluetooth, for when the hologram is away from its WiFi ----------
+
+const BLE_SERVICE = "b659d3c1-a8f6-43b0-bb7b-76e5c0f0557a";   // Same as in bluetooth.h
+const BLE_INBOX = "96ae1746-f04a-40f9-af26-2221e93708b5";
+const BLE_KINDS = { [TOPIC]: "m", [TOPIC_SHOW]: "s", [TOPIC_PLAY]: "p" };   // All that can go this way
+let bleDevice = null, inbox = null, bleQueue = Promise.resolve();
+
+// Goes in pieces the hologram puts back together. The first says what it is and how long.
+function bleSend(kind, data) {
+  if (!kind) return Promise.reject(new Error("Not over Bluetooth"));
+  if (typeof data === "string") data = new TextEncoder().encode(data);
+  const n = data.length;
+  const job = bleQueue.then(async () => {
+    let at = 0;
+    do {
+      const head = at === 0 ? [1, kind.charCodeAt(0), n & 255, n >> 8 & 255, n >> 16 & 255, n >>> 24] : [2];
+      const piece = data.subarray(at, at + 500 - head.length), packet = new Uint8Array(head.length + piece.length);
+      packet.set(head);
+      packet.set(piece, head.length);
+      await inbox.writeValueWithResponse(packet);
+      at += piece.length;
+    } while (at < n);
+  });
+  bleQueue = job.catch(() => {});
+  return job;
+}
+
+function timeNow() {
+  const s = Math.floor(Date.now() / 1000);
+  return new Uint8Array([s & 255, s >> 8 & 255, s >> 16 & 255, s >>> 24]);
+}
+
+async function bleConnect() {
+  if (bleDevice) { bleDevice.gatt.disconnect(); return; }             // Tapping again disconnects
+  if (!navigator.bluetooth) { say("Bluetooth needs Chrome on Android or a computer. On iPhone, use the free Bluefy app.", false); return; }
+  let device;
+  try { device = await navigator.bluetooth.requestDevice({ filters: [{ services: [BLE_SERVICE] }] }); }
+  catch (e) { return; }                                                // Closed the list without picking
+  setOnline("Connecting", false);
+  say("If your phone asks for a code, it's on the hologram");
+  try {
+    // Sending the time is the first thing, and it waits while the code gets typed. If this phone
+    // forgot the hologram, the first try fails and the hologram drops the old pairing, so it reconnects.
+    for (let tries = 0; ; tries++) {
+      try {
+        if (!device.gatt.connected) inbox = null;
+        if (!inbox) inbox = await (await (await device.gatt.connect()).getPrimaryService(BLE_SERVICE)).getCharacteristic(BLE_INBOX);
+        await bleSend("t", timeNow());
+        break;
+      } catch (e) {
+        if (tries >= 20) throw e;
+        await new Promise(r => setTimeout(r, 1500));
+      }
+    }
+  } catch (e) {
+    inbox = null;
+    if (device.gatt.connected) device.gatt.disconnect();
+    const cloud = !!(client && client.connected);
+    setOnline(cloud ? "Connected" : "Not connected", cloud);
+    say("Couldn't connect over Bluetooth", false);
+    return;
+  }
+  bleDevice = device;
+  device.addEventListener("gattserverdisconnected", bleLost);
+  if (client) { client.end(true); client = null; }
+  document.body.classList.add("ble");
+  setOnline("Bluetooth", true);
+  show("app");
+  showTab("message");
+  say("Connected over Bluetooth");
+}
+
+function bleLost() {
+  bleDevice = inbox = null;
+  document.body.classList.remove("ble");
+  say("Bluetooth disconnected", false);
+  const saved = loadLogin();
+  if (saved) connect(saved.u, saved.p);
+  else { setOnline("Not connected", false); show("login"); }
+}
+
+$("bleGo").addEventListener("click", bleConnect);
+$("bleLogin").addEventListener("click", bleConnect);
 
 // Phones swap in curly quotes and long dashes. Turn them back into the plain ones the hologram has.
 function tidy(text) {
